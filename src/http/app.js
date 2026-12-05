@@ -3,7 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
-import { createRouter } from './router.js';
+import { createApiRouter } from './routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '../../public');
@@ -135,6 +135,12 @@ function mapDomainErrorStatus(code) {
     case 'VALIDATION':
     case 'INVALID_JSON':
       return 400;
+    case 'UNAUTHENTICATED':
+      return 401;
+    case 'PAYMENT_DECLINED':
+      return 402;
+    case 'FORBIDDEN':
+      return 403;
     case 'NOT_FOUND':
       return 404;
     case 'CONFLICT':
@@ -150,7 +156,7 @@ function mapDomainErrorStatus(code) {
   }
 }
 
-export function createApp({ router = createRouter(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
+export function createApp({ router = createApiRouter(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
   router.get('/health', async () => ({
     status: 200,
     body: { status: 'ok' },

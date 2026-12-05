@@ -85,4 +85,58 @@ I provided `README.md`, `docs/user-stories.md`, `docs/build-3.md`, and the exist
 **What was wrong / what I changed:**
 - Nothing functionally broken in the generated code; all state transitions, HTTP error shapes, path-traversal guards, and tests worked as specified.
 - *(Optional — update if you adjusted anything during review, e.g.:)* Left `src/domain/inventory.js` untouched for Build 3 so existing functionality stayed intact, deferring service-layer wiring of `bookingStateMachine.js` to Build 4.
-```
+
+## Build 4 - Working REST API (in memory)
+
+### Prompt 1: Build 4 prompt (docs/build-4.md)
+- **What I asked:**
+  I gave the AI the Build 4 prompt from `docs/build-4.md`, with `README.md`, `docs/user-stories.md`, `docs/build-4.md`, `docs/architecture.md`, `docs/api-examples.md`, and the existing `src/` and `test/` code as context. I asked it to build the in-memory REST API without breaking Builds 1-3:
+  1. Add `src/repositories/memory.js` with async methods for events, tiers, and bookings; services must receive the repository rather than import it.
+  2. Add `src/services/eventService.js` and `src/services/bookingService.js` so business rules live in the service layer and reuse the existing domain state machine, search, and sorting code.
+  3. Add `src/lib/mockPaymentGateway.js` with an async `charge()` that can succeed or decline and never receives a card number.
+  4. Add routes for creating events/tiers, publishing, searching, booking, paying, and cancelling unpaid bookings, using `x-user-id` for callers and the existing `{"error":{"code","message"}}` shape.
+  5. Make every call in `docs/api-examples.md` work with `curl`.
+  6. Add API-level `node:test` tests that start the real server on a free port.
+  Rules: money is whole cents; declined payments leave the booking pending; only the booking owner can pay; no locks or transactions yet.
+
+- **What came back:**
+  - `src/repositories/memory.js`: async `Map`-backed repository for events, tiers, bookings, and reference lookup; services receive it through constructor arguments.
+  - `src/services/eventService.js`: event creation, tier creation, publish/unpublish, event detail, and published-event search/filter/sort using `filterEvents`, `sortEvents`, and `searchEvents` from `src/domain/eventSearch.js`.
+  - `src/services/bookingService.js`: booking validation, capacity checks, whole-cent totals, mock payment handling, owner checks, and cancel-unpaid logic using `BOOKING_STATES` and `assertTransition` from `src/domain/bookingStateMachine.js`.
+  - `src/lib/mockPaymentGateway.js`: async `charge()` accepting `paymentToken` (`tok_success` or `tok_declined`) and never accepting card numbers.
+  - `src/http/routes.js`: API router for `POST /api/events`, `POST /api/events/:id/tiers`, `POST /api/events/:id/publish`, `POST /api/events/:id/unpublish`, `GET /api/events`, `GET /api/events/:id`, `POST /api/bookings`, `GET /api/bookings/:reference`, `POST /api/bookings/:reference/pay`, and `POST /api/bookings/:reference/cancel`.
+  - `src/http/app.js`: default API router wiring, plus HTTP mappings for `UNAUTHENTICATED` (401), `PAYMENT_DECLINED` (402), `FORBIDDEN` (403), and the existing 409 conflict codes.
+  - `src/domain/errors.js`: added `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_TRANSITION`, and `PAYMENT_DECLINED` codes.
+  - `test/build-4.test.js`: end-to-end API test starting the real server on a free port and covering create, publish, search, view, book, declined payment, successful payment, repeated payment, paid-booking cancellation, unpaid cancellation, role checks, and error shapes.
+  - `docs/api-examples.md`: updated to the actual Build 4 in-memory API and every supported `curl` call.
+  - Final changed files: `src/repositories/memory.js`, `src/services/eventService.js`, `src/services/bookingService.js`, `src/lib/mockPaymentGateway.js`, `src/http/routes.js`, `src/http/app.js`, `src/domain/errors.js`, `test/build-4.test.js`, `docs/api-examples.md`, and `docs/ai-log.md`.
+
+- **What was wrong (or "nothing"):**
+  Not "nothing". The first generated cut passed the tests but put the payment gateway at `src/services/mockPaymentGateway.js` instead of the path required by `docs/build-4.md` (`src/lib/mockPaymentGateway.js`), and `docs/api-examples.md` still contained stale Build 5/SQLite wording plus a nonexistent `/docs` page reference. I moved the gateway to `src/lib/`, updated the import, and rewrote the examples to match the real Build 4 in-memory API. I also added the extra S04/API calls that the examples already documented (`unpublish`, view event, view booking). After those fixes, the checks passed in Prompt 2.
+
+### Prompt 2: Re-run the Build 4 "Done when" checks
+- **What I asked:**
+  "Run `npm test`, then start the real server and exercise every call in `docs/api-examples.md` with `curl`. Verify the error shape and the S07 payment/cancellation rules. Report the actual statuses and any remaining mismatch."
+
+- **What came back:**
+  - `npm test`: **51 pass, 0 fail**. The new `Build 4: REST API covers create, publish, book, pay, cancel and errors` test passed in ~192 ms.
+  - `curl` flow against a real server on port `3124`:
+    - `health: 200 ok`
+    - `create event: 201 status=draft`
+    - `add tier: 201 sold=0 seatsLeft=100`
+    - `publish: 200 status=published`
+    - `unpublish/publish: 200/200 status=published`
+    - `search: 200 events=1`
+    - `view event: 200 tiers=1 seatsLeft=100`
+    - `book: 201 status=pending amountCents=1000000`
+    - `view booking: 200 status=pending`
+    - `decline: 402 code=PAYMENT_DECLINED`
+    - `pay: 200 status=paid`
+    - `pay again: 409 code=INVALID_TRANSITION`
+    - `cancel unpaid: 200 status=cancelled`
+    - `cancel paid: 409 code=INVALID_STATE`
+    - seats after paying for 2 and cancelling 1 unpaid booking: `98`.
+  - Every error response kept the `{ "error": { "code", "message" } }` shape, and the declined payment left the booking pending so the owner could retry.
+
+- **What was wrong (or "nothing"):**
+  Nothing remaining after the Prompt 1 fixes. `npm test` and the full `curl` sequence both passed. I was initially unsure whether to add `unpublish`, view-event, and view-booking routes because the Build 4 route list only names publish, search, book, pay, and cancel; I followed S04 and the existing `docs/api-examples.md`, which include unpublish and the read endpoints. I also followed the documented error table and returned `402 PAYMENT_DECLINED` and `409 INVALID_STATE` for trying to cancel a paid booking.
