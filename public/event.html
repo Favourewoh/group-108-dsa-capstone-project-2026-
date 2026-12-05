@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Event details</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <div>
+          <p class="eyebrow">Event Ticketing</p>
+          <h1 id="event-title">Event details</h1>
+          <p id="event-meta" class="lede">Choose a tier and book your tickets.</p>
+        </div>
+        <nav aria-label="Primary">
+          <a class="nav-link" href="/">Back to events</a>
+        </nav>
+      </header>
+
+      <main class="event-layout">
+        <section class="panel" aria-labelledby="tiers-heading">
+          <div class="section-head">
+            <h2 id="tiers-heading">Ticket tiers</h2>
+            <p>Pick a quantity, then continue to checkout.</p>
+          </div>
+          <div id="tiers-list" aria-live="polite"></div>
+        </section>
+
+        <section class="panel checkout" aria-labelledby="checkout-heading">
+          <div class="section-head">
+            <h2 id="checkout-heading">Checkout</h2>
+            <p>Your seats are held for a short time after you start booking.</p>
+          </div>
+
+          <div id="booking-summary" class="booking-summary muted">
+            Select a tier to start.
+          </div>
+
+          <div class="countdown-wrap">
+            <p class="countdown-label">Seat hold countdown</p>
+            <p id="countdown" class="countdown" aria-live="polite">10:00</p>
+            <p id="countdown-note" class="muted">Start a booking to begin the countdown.</p>
+          </div>
+
+          <form id="payment-form" class="payment-form">
+            <fieldset>
+              <legend>Mock card</legend>
+              <div class="field">
+                <label for="card-number">Card number</label>
+                <input id="card-number" name="cardNumber" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required>
+              </div>
+              <p class="muted small">Use any card number to succeed, or use <code>4000 0000 0000 0002</code> to simulate a decline.</p>
+            </fieldset>
+            <div class="actions">
+              <button id="pay-button" type="submit" class="button" disabled>Pay now</button>
+            </div>
+          </form>
+
+          <div id="message" class="message" role="status" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/js/pages/event.js"></script>
+  </body>
+</html>
