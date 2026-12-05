@@ -1,5 +1,5 @@
 import { DomainError, ErrorCodes } from '../domain/errors.js';
-import { createMemoryRepository } from '../repositories/memory.js';
+import { createSqliteRepository } from '../repositories/sqlite.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
@@ -48,7 +48,7 @@ function queryCriteria(query) {
 }
 
 export function createApiRouter({
-  repository = createMemoryRepository(),
+  repository = createSqliteRepository(),
   paymentGateway = createMockPaymentGateway(),
 } = {}) {
   const eventService = createEventService({ repository });

@@ -1,3 +1,9 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_DB_PATH = path.resolve(__dirname, '../data/ticketing.db');
+
 export function loadConfig(env = process.env) {
   const rawPort = env.PORT;
   let port = 3000;
@@ -13,6 +19,7 @@ export function loadConfig(env = process.env) {
   return Object.freeze({
     port,
     host: env.HOST || '0.0.0.0',
+    databasePath: env.DATABASE_PATH || DEFAULT_DB_PATH,
   });
 }
 
