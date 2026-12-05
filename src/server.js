@@ -3,12 +3,29 @@ import { openDatabase } from './db/connection.js';
 import { createApp } from './http/app.js';
 import { createApiRouter } from './http/routes.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
+import { createMaintenanceJobs } from './jobs/maintenance.js';
+import { createSeatService } from './services/seatService.js';
+import { systemClock } from './lib/clock.js';
+
+const DEFAULT_MAINTENANCE_INTERVAL_MS = 60 * 1000;
 
 export function startServer(port = config.port, host = config.host) {
   const db = openDatabase(config.databasePath);
   const repository = createSqliteRepository({ db });
-  const router = createApiRouter({ repository });
+  const clock = systemClock;
+  const router = createApiRouter({ repository, clock });
   const app = createApp({ router });
+
+  // Build 8: run scheduled maintenance (expire unpaid holds + pass on waitlist
+  // offers) on an interval. `unref` so the timer never keeps the process alive.
+  const seatService = createSeatService({ repository, clock });
+  const maintenance = createMaintenanceJobs({ repository, clock, seatService });
+  const maintenanceTimer = setInterval(() => {
+    void maintenance.runOnce().catch((err) => {
+      console.error('Maintenance job failed:', err?.message ?? err);
+    });
+  }, DEFAULT_MAINTENANCE_INTERVAL_MS);
+  maintenanceTimer.unref?.();
 
   return new Promise((resolve, reject) => {
     const onError = (err) => {

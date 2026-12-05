@@ -6,15 +6,21 @@ import { createMockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
+import { createClock } from '../src/lib/clock.js';
+import { createSeatService } from '../src/services/seatService.js';
 
 describe('S08: last-ticket oversell protection in SQLite', () => {
   it('allows exactly 1 booking and rejects 49 with SOLD_OUT when 50 users book the last seat simultaneously', async () => {
     const db = openDatabase(':memory:');
     const repository = createSqliteRepository({ db });
+    const clock = createClock(() => new Date('2026-06-01T10:00:00.000Z'));
+    const seatService = createSeatService({ repository, clock });
     const eventService = createEventService({ repository });
     const bookingService = createBookingService({
       repository,
       paymentGateway: createMockPaymentGateway(),
+      clock,
+      seatService,
     });
 
     const event = await eventService.createEvent(

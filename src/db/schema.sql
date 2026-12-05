@@ -46,7 +46,23 @@ CREATE TABLE IF NOT EXISTS bookings (
   payment_id TEXT,
   paid_at TEXT,
   cancelled_at TEXT,
+  expired_at TEXT,
+  refunded_at TEXT,
+  refund_cents INTEGER,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('waiting', 'offered', 'accepted', 'expired', 'cancelled')),
+  created_at TEXT NOT NULL,
+  offered_at TEXT,
+  expires_at TEXT,
+  accepted_at TEXT,
+  booking_id TEXT REFERENCES bookings(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_organizer_id ON events(organizer_id);
@@ -55,3 +71,6 @@ CREATE INDEX IF NOT EXISTS idx_ticket_tiers_event_id ON ticket_tiers(event_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_event_id ON bookings(event_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_tier_id ON bookings(tier_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings(user_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_status_created_at ON bookings(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_waitlist_tier_status_created ON waitlist_entries(tier_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_waitlist_user_tier_status ON waitlist_entries(user_id, tier_id, status);

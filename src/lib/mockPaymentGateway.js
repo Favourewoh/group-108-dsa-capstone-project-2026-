@@ -31,5 +31,25 @@ export function createMockPaymentGateway() {
         bookingReference,
       };
     },
+
+    async refund({ amountCents, bookingReference, paymentId } = {}) {
+      if (
+        typeof amountCents !== 'number' ||
+        !Number.isInteger(amountCents) ||
+        amountCents < 0
+      ) {
+        throw new DomainError(
+          ErrorCodes.VALIDATION,
+          'amountCents must be a non-negative integer',
+        );
+      }
+      return {
+        success: true,
+        refundId: newId('rfd'),
+        amountCents,
+        bookingReference,
+        paymentId,
+      };
+    },
   };
 }

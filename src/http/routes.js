@@ -6,6 +6,10 @@ import { createAuthService } from '../services/authService.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
 import { createGuards } from './guards.js';
 import { createRouter } from './router.js';
+import { systemClock } from '../lib/clock.js';
+import { createSeatService } from '../services/seatService.js';
+import { createWaitlistService } from '../services/waitlistService.js';
+import { createMaintenanceJobs } from '../jobs/maintenance.js';
 
 function optionalInteger(value, fieldName) {
   if (value === null) {
@@ -38,9 +42,15 @@ export function createApiRouter({
   paymentGateway = createMockPaymentGateway(),
   authService = createAuthService({ repository }),
   guards = createGuards({ authService, repository }),
+  clock = systemClock,
+  holdMs = 10 * 60 * 1000,
+  offerHoldMs = 15 * 60 * 1000,
 } = {}) {
   const eventService = createEventService({ repository });
-  const bookingService = createBookingService({ repository, paymentGateway });
+  const seatService = createSeatService({ repository, clock, offerHoldMs });
+  const waitlistService = createWaitlistService({ repository, clock, offerHoldMs });
+  const bookingService = createBookingService({ repository, paymentGateway, clock, seatService });
+  const maintenance = createMaintenanceJobs({ repository, clock, holdMs, seatService });
   const router = createRouter();
   const requireOrganizer = guards.requireRole('organizer');
 
@@ -116,6 +126,12 @@ export function createApiRouter({
     return { status: 200, body: paid };
   });
 
+  router.get('/api/bookings/:reference/refund-quote', async ({ req, params }) => {
+    const user = await guards.requireUser(req);
+    const quote = await bookingService.refundQuote(params.reference, { userId: user.id });
+    return { status: 200, body: quote };
+  });
+
   router.post('/api/bookings/:reference/cancel', async ({ req, params }) => {
     const user = await guards.requireUser(req);
     const booking = await bookingService.getBooking(params.reference);
@@ -124,6 +140,29 @@ export function createApiRouter({
       userId: user.id,
     });
     return { status: 200, body: cancelled };
+  });
+
+  router.post('/api/waitlist', async ({ req, body }) => {
+    const user = await guards.requireUser(req);
+    const entry = await waitlistService.joinWaitlist({ tierId: body?.tierId, userId: user.id });
+    return { status: 201, body: entry };
+  });
+
+  router.get('/api/waitlist/offers', async ({ req }) => {
+    const user = await guards.requireUser(req);
+    const offers = await waitlistService.listMyOffers(user.id);
+    return { status: 200, body: { offers } };
+  });
+
+  router.post('/api/waitlist/offers/:id/accept', async ({ req, params }) => {
+    const user = await guards.requireUser(req);
+    const result = await waitlistService.acceptOffer({ offerId: params.id, userId: user.id });
+    return { status: 200, body: result };
+  });
+
+  router.post('/api/maintenance/run', async () => {
+    const result = await maintenance.runOnce();
+    return { status: 200, body: result };
   });
 
   return router;
