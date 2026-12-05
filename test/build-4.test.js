@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { openDatabase } from '../src/db/connection.js';
 import { createApp } from '../src/http/app.js';
 import { createApiRouter } from '../src/http/routes.js';
+import { createAuthRouter } from '../src/routes/auth.js';
+import { createAuthService } from '../src/services/authService.js';
+import { createGuards } from '../src/http/guards.js';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 
 let server;
@@ -12,8 +15,11 @@ let db;
 before(async () => {
   db = openDatabase(':memory:');
   const repository = createSqliteRepository({ db });
-  const router = createApiRouter({ repository });
-  server = createApp({ router });
+  const authService = createAuthService({ repository });
+  const guards = createGuards({ authService, repository });
+  const authRouter = createAuthRouter({ authService, requireUser: guards.requireUser });
+  const router = createApiRouter({ repository, authService, guards });
+  server = createApp({ router, routers: [authRouter] });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
@@ -24,13 +30,13 @@ after(async () => {
   db?.close?.();
 });
 
-async function api(path, { method = 'GET', body, userId } = {}) {
+async function api(path, { method = 'GET', body, token } = {}) {
   const headers = {};
   if (body !== undefined) {
     headers['content-type'] = 'application/json';
   }
-  if (userId !== undefined) {
-    headers['x-user-id'] = userId;
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
   }
   const response = await fetch(`${baseUrl}${path}`, {
     method,
@@ -48,9 +54,36 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
   assert.equal(unauthenticated.status, 401);
   assert.equal(unauthenticated.body.error.code, 'UNAUTHENTICATED');
 
+  const orgSignup = await api('/api/auth/signup', {
+    method: 'POST',
+    body: { email: 'org-1@example.com', password: 'password123', role: 'organizer' },
+  });
+  assert.equal(orgSignup.status, 201);
+
+  const orgLogin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'org-1@example.com', password: 'password123' },
+  });
+  assert.equal(orgLogin.status, 200);
+  const orgToken = orgLogin.body.token;
+
+  const adaSignup = await api('/api/auth/signup', {
+    method: 'POST',
+    body: { email: 'ada@example.com', password: 'password123', role: 'attendee' },
+  });
+  assert.equal(adaSignup.status, 201);
+  const adaToken = adaSignup.body.token;
+
+  const graceSignup = await api('/api/auth/signup', {
+    method: 'POST',
+    body: { email: 'grace@example.com', password: 'password123', role: 'attendee' },
+  });
+  assert.equal(graceSignup.status, 201);
+  const graceToken = graceSignup.body.token;
+
   const created = await api('/api/events', {
     method: 'POST',
-    userId: 'org-1',
+    token: orgToken,
     body: {
       title: 'Lagos Tech Meetup',
       city: 'Lagos',
@@ -68,14 +101,14 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const publishWithoutTier = await api(`/api/events/${eventId}/publish`, {
     method: 'POST',
-    userId: 'org-1',
+    token: orgToken,
   });
   assert.equal(publishWithoutTier.status, 409);
   assert.equal(publishWithoutTier.body.error.code, 'INVALID_STATE');
 
   const tier = await api(`/api/events/${eventId}/tiers`, {
     method: 'POST',
-    userId: 'org-1',
+    token: orgToken,
     body: { name: 'General', priceCents: 500000, capacity: 3 },
   });
   assert.equal(tier.status, 201);
@@ -85,7 +118,7 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const published = await api(`/api/events/${eventId}/publish`, {
     method: 'POST',
-    userId: 'org-1',
+    token: orgToken,
   });
   assert.equal(published.status, 200);
   assert.equal(published.body.status, 'published');
@@ -101,7 +134,7 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const booking = await api('/api/bookings', {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
     body: { tierId, quantity: 2 },
   });
   assert.equal(booking.status, 201);
@@ -109,32 +142,33 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
   assert.equal(booking.body.amountCents, 1000000);
   const reference = booking.body.reference;
 
-  const wrongViewer = await api(`/api/bookings/${reference}`, { userId: 'grace' });
-  assert.equal(wrongViewer.status, 403);
-  assert.equal(wrongViewer.body.error.code, 'FORBIDDEN');
+  const wrongViewer = await api(`/api/bookings/${reference}`, { token: graceToken });
+  assert.equal(wrongViewer.status, 404);
+  assert.equal(wrongViewer.body.error.code, 'NOT_FOUND');
 
   const wrongPayer = await api(`/api/bookings/${reference}/pay`, {
     method: 'POST',
-    userId: 'grace',
+    token: graceToken,
     body: { paymentToken: 'tok_success' },
   });
-  assert.equal(wrongPayer.status, 403);
+  assert.equal(wrongPayer.status, 404);
+  assert.equal(wrongPayer.body.error.code, 'NOT_FOUND');
 
   const declined = await api(`/api/bookings/${reference}/pay`, {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
     body: { paymentToken: 'tok_declined' },
   });
   assert.equal(declined.status, 402);
   assert.equal(declined.body.error.code, 'PAYMENT_DECLINED');
 
-  const stillPending = await api(`/api/bookings/${reference}`, { userId: 'ada' });
+  const stillPending = await api(`/api/bookings/${reference}`, { token: adaToken });
   assert.equal(stillPending.status, 200);
   assert.equal(stillPending.body.status, 'pending');
 
   const paid = await api(`/api/bookings/${reference}/pay`, {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
     body: { paymentToken: 'tok_success' },
   });
   assert.equal(paid.status, 200);
@@ -142,7 +176,7 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const paidAgain = await api(`/api/bookings/${reference}/pay`, {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
     body: { paymentToken: 'tok_success' },
   });
   assert.equal(paidAgain.status, 409);
@@ -150,21 +184,21 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const paidCancel = await api(`/api/bookings/${reference}/cancel`, {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
   });
   assert.equal(paidCancel.status, 409);
   assert.equal(paidCancel.body.error.code, 'INVALID_STATE');
 
   const second = await api('/api/bookings', {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
     body: { tierId, quantity: 1 },
   });
   assert.equal(second.status, 201);
 
   const cancelled = await api(`/api/bookings/${second.body.reference}/cancel`, {
     method: 'POST',
-    userId: 'ada',
+    token: adaToken,
   });
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.body.status, 'cancelled');
@@ -175,7 +209,7 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const unpublished = await api(`/api/events/${eventId}/unpublish`, {
     method: 'POST',
-    userId: 'org-1',
+    token: orgToken,
   });
   assert.equal(unpublished.status, 200);
   assert.equal(unpublished.body.status, 'draft');

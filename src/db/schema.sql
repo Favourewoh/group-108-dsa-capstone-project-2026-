@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL CHECK (length(trim(name)) > 0),
   email TEXT NOT NULL UNIQUE CHECK (length(trim(email)) > 0),
+  password_hash TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL DEFAULT 'attendee' CHECK (role IN ('organizer', 'attendee', 'staff')),
   created_at TEXT NOT NULL
 );
