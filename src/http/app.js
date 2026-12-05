@@ -136,6 +136,7 @@ function mapDomainErrorStatus(code) {
     case 'INVALID_JSON':
       return 400;
     case 'UNAUTHENTICATED':
+    case 'INVALID_CREDENTIALS':
       return 401;
     case 'PAYMENT_DECLINED':
       return 402;
@@ -144,6 +145,7 @@ function mapDomainErrorStatus(code) {
     case 'NOT_FOUND':
       return 404;
     case 'CONFLICT':
+    case 'EMAIL_TAKEN':
     case 'ALREADY_CANCELLED':
     case 'SOLD_OUT':
     case 'INVALID_STATE':
@@ -156,18 +158,34 @@ function mapDomainErrorStatus(code) {
   }
 }
 
-export function createApp({ router = createApiRouter(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
+export function createApp({
+  router = createApiRouter(),
+  routers = [],
+  publicDir = DEFAULT_PUBLIC_DIR,
+} = {}) {
+  const allRouters = [router, ...routers];
+
   router.get('/health', async () => ({
     status: 200,
     body: { status: 'ok' },
   }));
+
+  function matchRoute(method, pathname) {
+    for (const candidateRouter of allRouters) {
+      const matched = candidateRouter.match(method, pathname);
+      if (matched) {
+        return matched;
+      }
+    }
+    return null;
+  }
 
   async function handleRequest(req, res) {
     const parsedUrl = new URL(req.url ?? '/', 'http://localhost');
     const pathname = parsedUrl.pathname;
 
     try {
-      const matched = router.match(req.method, pathname);
+      const matched = matchRoute(req.method, pathname);
       if (matched) {
         const body =
           req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH'

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My tickets — Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <div>
+          <p class="eyebrow">Event Ticketing</p>
+          <h1>My tickets</h1>
+          <p class="lede">View your bookings, pay pending holds, or cancel unpaid bookings.</p>
+        </div>
+        <nav id="site-nav" aria-label="Primary"></nav>
+      </header>
+
+      <main>
+        <div id="tickets-message" class="message" role="status" aria-live="polite"></div>
+        <section class="panel" aria-labelledby="bookings-heading">
+          <div class="section-head">
+            <h2 id="bookings-heading">Your bookings</h2>
+            <p id="bookings-count" class="muted">Loading your bookings...</p>
+          </div>
+          <div id="bookings-list" class="stack-list" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/js/pages/tickets.js"></script>
+  </body>
+</html>

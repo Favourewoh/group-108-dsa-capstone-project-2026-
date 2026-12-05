@@ -21,5 +21,10 @@ export function openDatabase(dbPath = process.env.DATABASE_PATH || DEFAULT_DB_PA
   const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(schemaSql);
 
+  const columns = db.prepare('PRAGMA table_info(users)').all();
+  if (!columns.some((col) => col.name === 'password_hash')) {
+    db.exec(`ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';`);
+  }
+
   return db;
 }

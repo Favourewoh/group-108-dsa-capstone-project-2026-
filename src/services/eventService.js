@@ -90,6 +90,15 @@ export function createEventService({ repository } = {}) {
     return event;
   }
 
+  async function assertOwner(eventId, actorId) {
+    const event = await getEventOrThrow(eventId);
+    const ownerId = nonEmptyString(actorId, 'actorId');
+    if (event.organizerId !== ownerId) {
+      throw new DomainError(ErrorCodes.FORBIDDEN, 'Only the event owner can modify this event');
+    }
+    return event;
+  }
+
   async function createEvent(input = {}, organizerId) {
     const startsAt = parseEventDate(input);
     const event = {
@@ -106,8 +115,8 @@ export function createEventService({ repository } = {}) {
     return repository.createEvent(event);
   }
 
-  async function addTier(eventId, input = {}) {
-    const event = await getEventOrThrow(eventId);
+  async function addTier(eventId, input = {}, actorId) {
+    const event = actorId ? await assertOwner(eventId, actorId) : await getEventOrThrow(eventId);
     const capacity = positiveInteger(input.capacity, 'capacity');
     const tier = {
       id: newId('tier'),
@@ -122,8 +131,8 @@ export function createEventService({ repository } = {}) {
     return tierForResponse(tier);
   }
 
-  async function publishEvent(eventId) {
-    const event = await getEventOrThrow(eventId);
+  async function publishEvent(eventId, actorId) {
+    const event = actorId ? await assertOwner(eventId, actorId) : await getEventOrThrow(eventId);
     const tiers = await repository.listTiersByEvent(event.id);
     if (tiers.length === 0) {
       throw new DomainError(ErrorCodes.INVALID_STATE, 'Add at least one tier before publishing');
@@ -134,8 +143,8 @@ export function createEventService({ repository } = {}) {
     return event;
   }
 
-  async function unpublishEvent(eventId) {
-    const event = await getEventOrThrow(eventId);
+  async function unpublishEvent(eventId, actorId) {
+    const event = actorId ? await assertOwner(eventId, actorId) : await getEventOrThrow(eventId);
     event.status = 'draft';
     delete event.publishedAt;
     await repository.updateEvent(event);
@@ -163,6 +172,25 @@ export function createEventService({ repository } = {}) {
     return searchEvents(summaries, criteria, sortBy);
   }
 
+  async function listOrganizerEvents(organizerId) {
+    const ownerId = nonEmptyString(organizerId, 'organizerId');
+    const events = await repository.listEvents();
+    const results = [];
+
+    for (const event of events) {
+      if (event.organizerId !== ownerId) {
+        continue;
+      }
+      const tiers = await repository.listTiersByEvent(event.id);
+      results.push({
+        ...event,
+        tiers: tiers.map(tierForResponse),
+      });
+    }
+
+    return results;
+  }
+
   return {
     createEvent,
     addTier,
@@ -170,5 +198,6 @@ export function createEventService({ repository } = {}) {
     unpublishEvent,
     getEvent,
     listEvents,
+    listOrganizerEvents,
   };
 }

@@ -1,6 +1,21 @@
 import { DomainError, ErrorCodes } from '../domain/errors.js';
 import { openDatabase } from '../db/connection.js';
 
+function mapUserRow(row, { includePasswordHash = false } = {}) {
+  if (!row) return null;
+  const user = {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    createdAt: row.created_at,
+  };
+  if (includePasswordHash) {
+    user.passwordHash = row.password_hash;
+  }
+  return user;
+}
+
 function mapEventRow(row) {
   if (!row) return null;
   const event = {
@@ -66,8 +81,8 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
   function ensureUserExists(userId, role = 'attendee') {
     if (!userId) return;
     db.prepare(
-      `INSERT OR IGNORE INTO users (id, name, email, role, created_at)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO users (id, name, email, password_hash, role, created_at)
+       VALUES (?, ?, ?, '', ?, ?)`
     ).run(
       userId,
       userId,
@@ -78,6 +93,33 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
   }
 
   return {
+    async createUser(user) {
+      db.prepare(
+        `INSERT INTO users (id, name, email, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(
+        user.id,
+        user.name,
+        user.email,
+        user.passwordHash,
+        user.role,
+        user.createdAt ?? new Date().toISOString()
+      );
+      return this.getUserById(user.id);
+    },
+
+    async getUserById(id) {
+      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      return mapUserRow(row, { includePasswordHash: false });
+    },
+
+    async getUserByEmail(email, { includePasswordHash = false } = {}) {
+      const row = db
+        .prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
+        .get(email);
+      return mapUserRow(row, { includePasswordHash });
+    },
+
     async createEvent(event) {
       ensureUserExists(event.organizerId, 'organizer');
       db.prepare(
@@ -314,6 +356,13 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
 
     async listBookings() {
       const rows = db.prepare('SELECT * FROM bookings ORDER BY created_at ASC, id ASC').all();
+      return rows.map(mapBookingRow);
+    },
+
+    async listBookingsByUserId(userId) {
+      const rows = db
+        .prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC, id DESC')
+        .all(userId);
       return rows.map(mapBookingRow);
     },
   };
