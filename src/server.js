@@ -1,8 +1,14 @@
 import { config } from './config.js';
+import { openDatabase } from './db/connection.js';
 import { createApp } from './http/app.js';
+import { createApiRouter } from './http/routes.js';
+import { createSqliteRepository } from './repositories/sqlite.js';
 
 export function startServer(port = config.port, host = config.host) {
-  const app = createApp();
+  const db = openDatabase(config.databasePath);
+  const repository = createSqliteRepository({ db });
+  const router = createApiRouter({ repository });
+  const app = createApp({ router });
 
   return new Promise((resolve, reject) => {
     const onError = (err) => {

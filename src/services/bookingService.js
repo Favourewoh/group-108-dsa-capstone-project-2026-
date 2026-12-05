@@ -75,16 +75,14 @@ export function createBookingService({ repository, paymentGateway } = {}) {
     if (event.status !== 'published') {
       throw new DomainError(ErrorCodes.INVALID_STATE, 'Event is not published');
     }
-    if (tier.seatsAvailable < quantity) {
-      throw new DomainError(
-        ErrorCodes.SOLD_OUT,
-        `Only ${tier.seatsAvailable} ticket(s) left in ${tier.name}`,
-      );
-    }
 
     const attendeeName = input.attendeeName === undefined
       ? attendeeId
       : nonEmptyString(input.attendeeName, 'attendeeName');
+
+    // Atomic conditional UPDATE in SQLite; throws SOLD_OUT if 0 rows changed.
+    await repository.reserveSeats(tier.id, quantity);
+
     const totalCents = tier.priceCents * quantity;
     const booking = {
       id: newId('bkg'),
@@ -101,9 +99,13 @@ export function createBookingService({ repository, paymentGateway } = {}) {
       createdAt: new Date().toISOString(),
     };
 
-    tier.seatsAvailable -= quantity;
-    await repository.updateTier(tier);
-    await repository.createBooking(booking);
+    try {
+      await repository.createBooking(booking);
+    } catch (err) {
+      await repository.releaseSeats(tier.id, quantity);
+      throw err;
+    }
+
     return booking;
   }
 
@@ -154,15 +156,9 @@ export function createBookingService({ repository, paymentGateway } = {}) {
 
     assertTransition(booking.status, BOOKING_STATES.CANCELLED);
 
-    const tier = await repository.getTier(booking.tierId);
-    if (!tier) {
-      throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${booking.tierId}`);
-    }
-
-    tier.seatsAvailable += booking.quantity;
+    await repository.releaseSeats(booking.tierId, booking.quantity);
     booking.status = BOOKING_STATES.CANCELLED;
     booking.cancelledAt = new Date().toISOString();
-    await repository.updateTier(tier);
     await repository.updateBooking(booking);
     return booking;
   }

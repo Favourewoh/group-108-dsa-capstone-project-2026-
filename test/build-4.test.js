@@ -1,12 +1,19 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { openDatabase } from '../src/db/connection.js';
 import { createApp } from '../src/http/app.js';
+import { createApiRouter } from '../src/http/routes.js';
+import { createSqliteRepository } from '../src/repositories/sqlite.js';
 
 let server;
 let baseUrl;
+let db;
 
 before(async () => {
-  server = createApp();
+  db = openDatabase(':memory:');
+  const repository = createSqliteRepository({ db });
+  const router = createApiRouter({ repository });
+  server = createApp({ router });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
@@ -14,6 +21,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections?.();
   await new Promise((resolve) => server.close(resolve));
+  db?.close?.();
 });
 
 async function api(path, { method = 'GET', body, userId } = {}) {

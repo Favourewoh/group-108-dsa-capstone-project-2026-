@@ -1,3 +1,5 @@
+import { DomainError, ErrorCodes } from '../domain/errors.js';
+
 function copy(value) {
   return { ...value };
 }
@@ -32,15 +34,59 @@ export function createMemoryRepository() {
     },
 
     async createTier(tier) {
-      tiers.set(tier.id, copy(tier));
-      return copy(tier);
+      const stored = {
+        ...tier,
+        sold: typeof tier.sold === 'number' ? tier.sold : tier.capacity - (tier.seatsAvailable ?? tier.capacity),
+      };
+      stored.seatsAvailable = stored.capacity - stored.sold;
+      tiers.set(stored.id, copy(stored));
+      return copy(stored);
     },
 
     async updateTier(tier) {
-      if (!tiers.has(tier.id)) {
+      const existing = tiers.get(tier.id);
+      if (!existing) {
         return null;
       }
-      tiers.set(tier.id, copy(tier));
+      const sold =
+        typeof tier.sold === 'number'
+          ? tier.sold
+          : typeof tier.seatsAvailable === 'number'
+            ? existing.capacity - tier.seatsAvailable
+            : existing.sold ?? 0;
+      const updated = {
+        ...existing,
+        ...tier,
+        sold,
+        seatsAvailable: tier.capacity - sold,
+      };
+      tiers.set(tier.id, copy(updated));
+      return copy(updated);
+    },
+
+    async reserveSeats(tierId, quantity) {
+      const tier = tiers.get(tierId);
+      if (!tier) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`);
+      }
+      if (tier.seatsAvailable < quantity) {
+        throw new DomainError(
+          ErrorCodes.SOLD_OUT,
+          `Only ${tier.seatsAvailable} ticket(s) left in ${tier.name}`
+        );
+      }
+      tier.sold = (tier.sold ?? 0) + quantity;
+      tier.seatsAvailable = tier.capacity - tier.sold;
+      return copy(tier);
+    },
+
+    async releaseSeats(tierId, quantity) {
+      const tier = tiers.get(tierId);
+      if (!tier) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`);
+      }
+      tier.sold = Math.max(0, (tier.sold ?? 0) - quantity);
+      tier.seatsAvailable = tier.capacity - tier.sold;
       return copy(tier);
     },
 
