@@ -140,3 +140,41 @@ I provided `README.md`, `docs/user-stories.md`, `docs/build-3.md`, and the exist
 
 - **What was wrong (or "nothing"):**
   Nothing remaining after the Prompt 1 fixes. `npm test` and the full `curl` sequence both passed. I was initially unsure whether to add `unpublish`, view-event, and view-booking routes because the Build 4 route list only names publish, search, book, pay, and cancel; I followed S04 and the existing `docs/api-examples.md`, which include unpublish and the read endpoints. I also followed the documented error table and returned `402 PAYMENT_DECLINED` and `409 INVALID_STATE` for trying to cancel a paid booking.
+
+
+## Build 5 — SQLite Persistence and the Last-Ticket Overselling Fix
+
+### Prompt 1: Move to SQLite and Reproduce the Overselling Problem
+
+**What I asked:**
+I provided `README.md`, `docs/user-stories.md`, `docs/build-5.md`, and the existing `src/` codebase, and asked the AI to migrate persistence to built-in `node:sqlite` (zero external dependencies) while deliberately leaving last-seat overselling unfixed so we could reproduce it first:
+1. `src/db/schema.sql` and `src/db/connection.js` using `node:sqlite` (`DatabaseSync`), defining `users`, `events`, `ticket_tiers`, and `bookings` with `PRIMARY KEY`, `FOREIGN KEY`, `UNIQUE`, and `CHECK` constraints including `CHECK (sold >= 0 AND sold <= capacity)`.
+2. `src/repositories/sqlite.js` implementing the same methods as `src/repositories/memory.js` using parameterized `?` queries only (no string concatenation).
+3. `scripts/seed.js` (plus `"seed"` in `package.json`) to seed the database idempotently so data persists across server restarts, alongside wiring SQLite into `src/config.js`, `src/server.js`, and `src/http/routes.js`.
+4. `scripts/oversell-demo.js` (plus `"oversell"` in `package.json`) firing 50 simultaneous booking requests via `Promise.all` at a tier with 1 seat left and printing the counts.
+
+**What came back:**
+- Created `src/db/schema.sql`, `src/db/connection.js`, `src/repositories/sqlite.js`, `scripts/seed.js`, and `scripts/oversell-demo.js`.
+- Updated `src/config.js`, `src/server.js`, `src/http/routes.js`, and `package.json`.
+- Verified data persistence across restarts by running `npm run seed`, querying `/api/events`, stopping and restarting `npm start`, and confirming the seeded events remained intact.
+- Ran `npm run oversell` and reproduced the concurrency bug: all 50 requests succeeded (`Attempts: 50 | Succeeded: 50 | Failed: 0`) for a 1-seat tier because `bookingService.js` performed a read-check-write in JavaScript before calling `repository.updateTier`.
+
+**What was wrong / what I changed:**
+- Running `npm test` after `npm run seed` caused `test/build-4.test.js` to fail because `createApp()` defaulted to the on-disk `data/ticketing.db` containing the seeded events instead of starting empty.
+- Updated `test/build-4.test.js` to inject an isolated `openDatabase(':memory:')` SQLite repository in `before()` and close it in `after()`.
+
+---
+
+### Prompt 2: Fix Overselling Atomically in SQLite and Add Concurrency Test
+
+**What I asked:**
+I asked the AI to fix last-seat overselling in the database rather than in JavaScript—without lock variables or double-checking—using an atomic conditional `UPDATE` statement (`UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity`), checking changed row counts to throw `SOLD_OUT`, explaining in two sentences why JS locks and double-checks fail, adding `test/oversell.test.js`, and showing before/after demo numbers.
+
+**What came back:**
+- Added `reserveSeats` and `releaseSeats` to `src/repositories/sqlite.js` using parameterized conditional `UPDATE` statements and checking `result.changes === 0` to throw `DomainError(ErrorCodes.SOLD_OUT, ...)`.
+- Added matching `reserveSeats` and `releaseSeats` methods to `src/repositories/memory.js` and updated `src/services/bookingService.js` (`book` and `cancelBooking`) to delegate seat changes to the repository instead of mutating `seatsAvailable` in JavaScript.
+- Created `test/oversell.test.js` testing 50 simultaneous booking attempts on a 1-seat tier and asserting 1 success, 49 `SOLD_OUT` errors, and `sold === 1`.
+- Re-ran `npm run oversell` (confirming `Attempts: 50 | Succeeded: 1 | Failed: 49`, `Tier capacity: 1 | Seats sold: 1`) and `npm test` (all tests passing).
+
+**What was wrong / what I changed:**
+- Nothing functionally wrong after fixing test isolation in `test/build-4.test.js`; verified `test/oversell.test.js` passes with the atomic SQLite `UPDATE` and fails if reverted to non-atomic seat updates.
