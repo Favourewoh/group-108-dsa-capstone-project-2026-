@@ -178,43 +178,41 @@ I asked the AI to fix last-seat overselling in the database rather than in JavaS
 
 **What was wrong / what I changed:**
 - Nothing functionally wrong after fixing test isolation in `test/build-4.test.js`; verified `test/oversell.test.js` passes with the atomic SQLite `UPDATE` and fails if reverted to non-atomic seat updates.
+
 ## Build 6 - Frontend on mock data
 
 ### Prompt 1: Build 6 prompt (docs/build-6.md)
 - **What I asked:**
-  I gave the AI the Build 6 prompt from docs/build-6.md, with README.md, docs/user-stories.md, docs/build-6.md, and docs/api-examples.md as context. I asked it to build the Build 6 website in plain HTML, CSS, and browser ES modules (no framework, no build step), keeping all data access in public/js/api.js and using mock data for now:
-  1. public/index.html to browse published events with search, city filter, maximum price, and sort.
-  2. public/event.html to show one event, its tiers, a quantity picker, and checkout.
-  3. public/js/ui.js with a small l(tag, props, children) DOM helper that uses 	extContent (never innerHTML for data).
-  4. public/js/mockData.js and public/js/api.js exposing listEvents, getEvent, createBooking, and pay as promises shaped like the real API; pages must not call etch directly.
-  5. public/js/pages/home.js, public/js/pages/event.js, and public/css/styles.css.
-  Rules: whole-cent prices formatted by one function (250000 shows as N2,500), quantity capped at 10 and seats left, sold-out tiers clearly marked and disabled, checkout shows a seat-hold countdown, declined mock card shows an error and allows retry, labels on controls, buttons for actions, links for navigation.
+  I gave the AI the Build 6 prompt from `docs/build-6.md`, with `README.md`, `docs/user-stories.md`, `docs/build-6.md`, and `docs/api-examples.md` as context. I asked it to build the Build 6 website in plain HTML, CSS, and browser ES modules (no framework, no build step), keeping all data access in `public/js/api.js` and using mock data for now:
+  1. `public/index.html` to browse published events with search, city filter, maximum price, and sort.
+  2. `public/event.html` to show one event, its tiers, a quantity picker, and checkout.
+  3. `public/js/ui.js` with a small `el(tag, props, children)` DOM helper that uses `textContent` (never `innerHTML` for data).
+  4. `public/js/mockData.js` and `public/js/api.js` exposing `listEvents`, `getEvent`, `createBooking`, and `pay` as promises shaped like the real API; pages must not call `fetch` directly.
+  5. `public/js/pages/home.js`, `public/js/pages/event.js`, and `public/css/styles.css`.
+  Rules: whole-cent prices formatted by one function (250000 shows as `₦2,500`), quantity capped at 10 and seats left, sold-out tiers clearly marked and disabled, checkout shows a seat-hold countdown, declined mock card shows an error and allows retry, labels on controls, buttons for actions, links for navigation.
 
 - **What came back:**
-  - public/index.html: browse page with labeled search/city/max-price/sort controls, Apply/Reset buttons, and an events results area.
-  - public/event.html: event detail page with tier list, quantity picker, seat-hold countdown, mock card form, and payment/status message area.
-  - public/js/ui.js: l() DOM builder using 	extContent/DOM nodes (no innerHTML), plus clear(), ormatCents() (N2,500 for 250000), and ormatDate().
-  - public/js/mockData.js: published mock events/tiers including sold-out tiers for the sold-out UI case.
-  - public/js/api.js: promise-based listEvents, getEvent, createBooking, and pay reading/updating mock data only; returns API-shaped errors (VALIDATION, NOT_FOUND, SOLD_OUT, INVALID_STATE, PAYMENT_DECLINED); payment uses mock card number (decline when card ends with  002) and never takes a real card flow.
-  - public/js/pages/home.js: loads cities, applies search/city/max-price/sort filters, renders event cards, and links to event pages.
-  - public/js/pages/event.js: renders event tiers, enforces quantity 1..min(10, seatsLeft), disables sold-out tiers, creates a pending booking, shows a 10-minute countdown, handles declined-card retry, and confirms successful mock payment.
-  - public/css/styles.css: responsive layout/styles for filters, event cards, tier cards, sold-out badges, countdown, and form messages.
+  - `public/index.html`: browse page with labeled search/city/max-price/sort controls, Apply/Reset buttons, and an events results area.
+  - `public/event.html`: event detail page with tier list, quantity picker, seat-hold countdown, mock card form, and payment/status message area.
+  - `public/js/ui.js`: `el()` DOM builder using `textContent`/DOM nodes (no `innerHTML`), plus `clear()`, `formatCents()` (`₦2,500` for 250000), and `formatDate()`.
+  - `public/js/mockData.js`: published mock events/tiers including sold-out tiers for the sold-out UI case.
+  - `public/js/api.js`: promise-based `listEvents`, `getEvent`, `createBooking`, and `pay` reading/updating mock data only; returns API-shaped errors (`VALIDATION`, `NOT_FOUND`, `SOLD_OUT`, `INVALID_STATE`, `PAYMENT_DECLINED`); payment uses mock card number (decline when card ends with `0002`) and never takes a real card flow.
+  - `public/js/pages/home.js`: loads cities, applies search/city/max-price/sort filters, renders event cards, and links to event pages.
+  - `public/js/pages/event.js`: renders event tiers, enforces quantity `1..min(10, seatsLeft)`, disables sold-out tiers, creates a pending booking, shows a 10-minute countdown, handles declined-card retry, and confirms successful mock payment.
+  - `public/css/styles.css`: responsive layout/styles for filters, event cards, tier cards, sold-out badges, countdown, and form messages.
 
 - **What was wrong (or "nothing"):**
-  Not "nothing". The first draft used Math.random() for mock booking references in public/js/api.js; I replaced it with crypto.getRandomValues() to avoid Math.random() and keep IDs/references non-predictable in the mock layer. I also sanity-checked that pages contain no innerHTML/etch( and that the UI rules were actually wired (sold-out disabled button, quantity cap, countdown, decline-then-retry). After that, the checks in Prompt 2 passed.
+  Not "nothing". The first draft used `Math.random()` for mock booking references in `public/js/api.js`; I replaced it with `crypto.getRandomValues()` to avoid `Math.random()` and keep IDs/references non-predictable in the mock layer. I also sanity-checked that pages contain no `innerHTML`/`fetch(` and that the UI rules were actually wired (sold-out disabled button, quantity cap, countdown, decline-then-retry). After that, the checks in Prompt 2 passed.
 
 ### Prompt 2: Verify Build 6 behavior and run checks
 - **What I asked:**
-  "Run 
-pm test. Verify the Build 6 pages load from the real server, confirm the mock API functions behave like the API shape, and manually check the required UI rules: browse/filter/sort, sold-out tier marked and unbookable, checkout countdown, declined mock card shows an error and allows retry. Report anything wrong."
+  "Run `npm test`. Verify the Build 6 pages load from the real server, confirm the mock API functions behave like the API shape, and manually check the required UI rules: browse/filter/sort, sold-out tier marked and unbookable, checkout countdown, declined mock card shows an error and allows retry. Report anything wrong."
 
 - **What came back:**
-  - 
-pm test: **52 pass, 0 fail** (4 suites).
-  - Mock API smoke check (ES module import): listEvents({sort:'price'}) returned 4 events with cheapest first (Port Harcourt Design Day, 100000); getEvent('evt-abuja-music') returned tiers including Front Row:0; booking invalid tier returned NOT_FOUND; createBooking returned pending booking with mountCents=1000000 and a reference; pay with 4000 0000 0000 0002 returned PAYMENT_DECLINED; paying the same pending booking with 4242 4242 4242 4242 returned paid.
-  - Real server static check (
-ode src/server.js on port 3126): GET /health 200; GET / 200 with ilters-form and vents-list; GET /event.html?id=evt-lagos-tech 200 with countdown and pay-button; GET /js/api.js 200; GET /css/styles.css 200.
-  - UI rule verification by code/behavior: prices formatted by one ormatCents() function (250000 => N2,500); quantity select capped by Math.min(10, seatsLeft); sold-out tiers render "Sold out" badge and disabled button; countdown starts on booking creation (10-minute hold) and blocks expired payment; declined payment shows error and keeps booking pending so the user can retry.
+  - `npm test`: **52 pass, 0 fail** (4 suites).
+  - Mock API smoke check (ES module import): `listEvents({sort:'price'})` returned 4 events with cheapest first (`Port Harcourt Design Day`, `100000`); `getEvent('evt-abuja-music')` returned tiers including `Front Row:0`; booking invalid tier returned `NOT_FOUND`; `createBooking` returned `pending` booking with `amountCents=1000000` and a reference; `pay` with `4000 0000 0000 0002` returned `PAYMENT_DECLINED`; paying the same pending booking with `4242 4242 4242 4242` returned `paid`.
+  - Real server static check (`node src/server.js` on port 3126): `GET /health` 200; `GET /` 200 with `filters-form` and `events-list`; `GET /event.html?id=evt-lagos-tech` 200 with `countdown` and `pay-button`; `GET /js/api.js` 200; `GET /css/styles.css` 200.
+  - UI rule verification by code/behavior: prices formatted by one `formatCents()` function (250000 => `₦2,500`); quantity select capped by `Math.min(10, seatsLeft)`; sold-out tiers render "Sold out" badge and disabled button; countdown starts on booking creation (10-minute hold) and blocks expired payment; declined payment shows error and keeps booking pending so the user can retry.
 
 - **What was wrong (or "nothing"):**
   Nothing remaining after the Prompt 1 fix. The Build 6 "Done when" checks passed: browse/filter/sort/book/pay works on mock data, sold-out tiers are marked and cannot be booked, and a declined mock card shows an error and allows retry.
