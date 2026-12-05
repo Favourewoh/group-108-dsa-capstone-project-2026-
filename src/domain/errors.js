@@ -16,4 +16,5 @@ export const ErrorCodes = Object.freeze({
   SOLD_OUT: 'SOLD_OUT',
   ALREADY_CANCELLED: 'ALREADY_CANCELLED',
   CONFLICT: 'CONFLICT',
+  INVALID_STATE: 'INVALID_STATE',
 });
