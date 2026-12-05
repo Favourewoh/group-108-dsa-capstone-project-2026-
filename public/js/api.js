@@ -145,6 +145,10 @@ export function getBooking(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}`, { auth: true });
 }
 
+export function getRefundQuote(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/refund-quote`, { auth: true });
+}
+
 export function pay({ reference, cardNumber, paymentToken }) {
   const digits = String(cardNumber ?? '').replace(/\D/g, '');
   const token = paymentToken || (digits.endsWith('0002') ? 'tok_declined' : 'tok_success');
@@ -160,4 +164,16 @@ export function cancelBooking(reference) {
     method: 'POST',
     auth: true,
   });
+}
+
+export function joinWaitlist(tierId) {
+  return request('/api/waitlist', { method: 'POST', body: { tierId }, auth: true });
+}
+
+export function listMyOffers() {
+  return request('/api/waitlist/offers', { auth: true });
+}
+
+export function acceptOffer(offerId) {
+  return request(`/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`, { method: 'POST', auth: true });
 }

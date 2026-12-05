@@ -49,7 +49,7 @@ async function api(path, { method = 'GET', body, token } = {}) {
 test('Build 4: REST API covers create, publish, book, pay, cancel and errors', async () => {
   const unauthenticated = await api('/api/events', {
     method: 'POST',
-    body: { title: 'No user', city: 'Lagos', startsAt: '2026-12-05T17:00:00Z' },
+    body: { title: 'No user', city: 'Lagos', startsAt: '2027-12-05T17:00:00Z' },
   });
   assert.equal(unauthenticated.status, 401);
   assert.equal(unauthenticated.body.error.code, 'UNAUTHENTICATED');
@@ -88,7 +88,7 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
       title: 'Lagos Tech Meetup',
       city: 'Lagos',
       venue: 'Landmark Centre',
-      startsAt: '2026-12-05T17:00:00Z',
+      startsAt: '2027-12-05T17:00:00Z',
     },
   });
   assert.equal(created.status, 201);
@@ -182,12 +182,15 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
   assert.equal(paidAgain.status, 409);
   assert.equal(paidAgain.body.error.code, 'INVALID_TRANSITION');
 
+  // Build 8: cancelling a paid booking is allowed; it refunds per the time-based
+  // policy and releases seats once. Event starts >7 days out => 100% refund.
   const paidCancel = await api(`/api/bookings/${reference}/cancel`, {
     method: 'POST',
     token: adaToken,
   });
-  assert.equal(paidCancel.status, 409);
-  assert.equal(paidCancel.body.error.code, 'INVALID_STATE');
+  assert.equal(paidCancel.status, 200);
+  assert.equal(paidCancel.body.status, 'refunded');
+  assert.equal(paidCancel.body.refundCents, 1000000);
 
   const second = await api('/api/bookings', {
     method: 'POST',
@@ -205,7 +208,8 @@ test('Build 4: REST API covers create, publish, book, pay, cancel and errors', a
 
   const afterCancel = await api(`/api/events/${eventId}`);
   assert.equal(afterCancel.status, 200);
-  assert.equal(afterCancel.body.tiers[0].seatsLeft, 1);
+  // Build 8: paid-cancel refund released 2 seats, then 1 booked + 1 cancelled => back to full capacity.
+  assert.equal(afterCancel.body.tiers[0].seatsLeft, 3);
 
   const unpublished = await api(`/api/events/${eventId}/unpublish`, {
     method: 'POST',
