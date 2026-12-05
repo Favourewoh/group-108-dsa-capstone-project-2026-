@@ -216,3 +216,17 @@ I asked the AI to fix last-seat overselling in the database rather than in JavaS
 
 - **What was wrong (or "nothing"):**
   Nothing remaining after the Prompt 1 fix. The Build 6 "Done when" checks passed: browse/filter/sort/book/pay works on mock data, sold-out tiers are marked and cannot be booked, and a declined mock card shows an error and allows retry.
+
+
+## Build 7 — Login, roles and a connected app
+
+### What you asked
+Built Build 7 of the Event Ticketing capstone in plain ES modules (`node:crypto` `scrypt` password hashing, HS256 token signing/verification with expiry and `alg` check, `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, `requireUser`/`requireRole`/ownership guards replacing `x-user-id`, `fetch`-based frontend with `session.js`, `login.html`, `tickets.html`, `organizer.html`, and automated tests).
+
+### What came back
+Full implementations for password and token helpers, SQLite user storage and column migration guard, auth service and routes, guards and ownership checks, frontend session/API/pages/styles, and integration tests covering auth, roles, tokens, and booking/event ownership.
+
+### What was wrong, and what you changed
+- **Router route-list assumption in tests:** The first test draft assumed `createRouter()` exposed a public `.routes` array, which returned `404` because `routes` is encapsulated inside `router.js`. Updated the test setup to pass `routers: [authRouter]` directly into `createApp(...)`.
+- **Route handlers still checking `x-user-id`:** `src/http/routes.js` initially returned `401` on organizer event creation because it still read `x-user-id` instead of using `guards.requireRole('organizer')` and `guards.requireUser`. Updated `src/http/routes.js` to use bearer-token guards, role checks, ownership checks, and `GET /api/events/mine` and `GET /api/bookings`.
+- **Legacy Build 4 test using `x-user-id`:** `test/build-4.test.js` failed with `401 !== 201` because it sent `x-user-id` headers rather than signing up/logging in and sending `Authorization: Bearer <token>`. Updated `test/build-4.test.js` to use bearer tokens and match Build 7's `404` response when another user attempts to access a booking they do not own.
