@@ -80,17 +80,31 @@ export function createStore() {
     return queue;
   }
 
-  function createEvent({ title, venue = '', startsAt = null } = {}) {
+  function createEvent({ title, city = '', venue = '', date = null, startsAt = null } = {}) {
     const cleanTitle = assertNonEmptyString(title, 'title');
+    const cleanCity = assertNonEmptyString(city, 'city');
     if (typeof venue !== 'string') {
       throw new DomainError(ErrorCodes.VALIDATION, 'venue must be a string');
     }
+    const cleanVenue = venue.trim();
+    const rawDate = date ?? startsAt;
+    if (rawDate === null || rawDate === undefined || rawDate === '') {
+      throw new DomainError(ErrorCodes.VALIDATION, 'date must be a valid ISO date');
+    }
+    const parsed = Date.parse(rawDate);
+    if (!Number.isFinite(parsed)) {
+      throw new DomainError(ErrorCodes.VALIDATION, 'date must be a valid ISO date');
+    }
+    const isoDate = new Date(parsed).toISOString();
 
     const event = {
       id: newId('evt'),
       title: cleanTitle,
-      venue: venue.trim(),
-      startsAt,
+      city: cleanCity,
+      venue: cleanVenue,
+      date: isoDate,
+      startsAt: isoDate,
+      status: 'draft',
       tierIds: [],
     };
 
@@ -120,8 +134,18 @@ export function createStore() {
     return { ...tier };
   }
 
-  function bookTickets({ tierId, attendeeName, attendeeEmail = '', quantity } = {}) {
+  function bookTickets({ eventId, tierId, attendeeName, attendeeEmail = '', quantity } = {}) {
     const tier = getTierOrThrow(tierId);
+    const event = getEventOrThrow(tier.eventId);
+    if (eventId !== undefined && eventId !== null && eventId !== '') {
+      const cleanEventId = assertNonEmptyString(eventId, 'eventId');
+      if (cleanEventId !== event.id) {
+        throw new DomainError(ErrorCodes.VALIDATION, 'tier does not belong to event');
+      }
+    }
+    if (event.status !== 'published') {
+      throw new DomainError(ErrorCodes.INVALID_STATE, 'event is not published');
+    }
     const cleanAttendeeName = assertNonEmptyString(attendeeName, 'attendeeName');
 
     if (typeof attendeeEmail !== 'string') {
@@ -163,8 +187,9 @@ export function createStore() {
       quantity,
       unitPriceCents: tier.priceCents,
       totalCents,
-      status: 'CONFIRMED',
+      status: 'pending',
       cancelledAt: null,
+      createdAt: new Date().toISOString(),
     };
 
     // Mutate only after all validations and capacity checks pass.
@@ -282,7 +307,53 @@ export function createStore() {
     };
   }
 
-  return {
+  function publishEvent(eventId) {
+    const event = getEventOrThrow(eventId);
+    if (event.tierIds.length === 0) {
+      throw new DomainError(ErrorCodes.INVALID_STATE, 'cannot publish an event with no ticket tiers');
+    }
+    event.status = 'published';
+    return { ...event, tierIds: [...event.tierIds] };
+  }
+
+  function unpublishEvent(eventId) {
+    const event = getEventOrThrow(eventId);
+    event.status = 'draft';
+    return { ...event, tierIds: [...event.tierIds] };
+  }
+
+  function listEventSummaries({ publishedOnly = true } = {}) {
+    const summaries = [];
+    for (const event of eventsById.values()) {
+      if (publishedOnly && event.status !== 'published') {
+        continue;
+      }
+      let minPriceCents = null;
+      let seatsLeft = 0;
+      for (const tierId of event.tierIds) {
+        const tier = tiersById.get(tierId);
+        if (!tier) continue;
+        seatsLeft += tier.seatsAvailable;
+        if (minPriceCents === null || tier.priceCents < minPriceCents) {
+          minPriceCents = tier.priceCents;
+        }
+      }
+      summaries.push({
+        id: event.id,
+        title: event.title,
+        city: event.city ?? '',
+        venue: event.venue,
+        date: event.date ?? event.startsAt,
+        status: event.status ?? 'draft',
+        minPriceCents,
+        seatsLeft,
+        tierCount: event.tierIds.length,
+      });
+    }
+    return summaries;
+  }
+
+  const store = {
     createEvent,
     addTier,
     bookTickets,
@@ -292,5 +363,47 @@ export function createStore() {
     peekNextWaitlist,
     popNextWaitlist,
     getEventSummary,
+    publishEvent,
+    unpublishEvent,
+    listEventSummaries,
   };
+  return store;
+}
+
+// Standalone helpers (Build 2 prompt signature) that delegate to a store instance.
+export function publishEvent(store, eventId) {
+  return store.publishEvent(eventId);
+}
+
+export function unpublishEvent(store, eventId) {
+  return store.unpublishEvent(eventId);
+}
+
+export function listEventSummaries(store, options = {}) {
+  return store.listEventSummaries(options);
+}
+
+export function createEvent(store, input) {
+  return store.createEvent(input);
+}
+
+export function addTier(store, eventId, input) {
+  return store.addTier({ ...input, eventId });
+}
+
+export function bookTickets(store, input) {
+  return store.bookTickets(input);
+}
+
+export function cancelBooking(store, bookingIdOrReference) {
+  return store.cancelBooking(bookingIdOrReference);
+}
+
+export function findBookingByReference(store, reference) {
+  return store.findBookingByReference(reference);
+}
+
+export function joinWaitlist(store, input) {
+  const result = store.joinWaitlist(input);
+  return result.entry ?? result;
 }
