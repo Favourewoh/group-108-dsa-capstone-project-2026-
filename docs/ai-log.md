@@ -61,3 +61,28 @@ I provided `README.md` and `docs/build-1.md` and asked the AI to set `"type": "m
 
 - **What was wrong (or "nothing"):**
   The one failing assertion was a test-side calculation bug (not a booking/capacity bug); domain logic was correct. After fixing it, all Build 2 "Done when" checks passed (`npm test` green, search/filter/sort return new arrays, original list unchanged, S04 criteria written). Note: the demo cancel status shows `CANCELLED` (existing Build 1 store convention) while new bookings created for Build 2 are `pending`; both are explicit/consistent in code and tests.
+
+## Build 3 — Architecture, State Machine, and Server Skeleton
+
+### Prompt 1: Architecture Docs, Booking State Machine, Router, HTTP Server, and Tests
+
+**What I asked:**
+I provided `README.md`, `docs/user-stories.md`, `docs/build-3.md`, and the existing files in `src/domain/`, and asked the AI to build the Build 3 deliverables in plain ES module JavaScript (Node 22.13+, zero external packages) without breaking existing domain logic:
+1. `docs/architecture.md` containing three Mermaid diagrams (layers, data model, and booking life cycle) plus a one-sentence summary under the layer diagram describing what each layer may and may not do.
+2. `src/domain/bookingStateMachine.js` defining the booking states (`pending`, `paid`, `cancelled`, `refunded`, `checked_in`) as data, allowing transitions from `pending` to `paid` or `cancelled`, and from `paid` to `checked_in`, `refunded`, or `cancelled`, with final states (`cancelled`, `refunded`, `checked_in`) having no outgoing moves, and exporting `canTransition` and `assertTransition` (throwing `DomainError` with code `INVALID_TRANSITION` on illegal moves).
+3. `src/http/router.js` (supporting HTTP method + path matching with `:params`) and `src/http/app.js` built strictly on `node:http`, returning `{"status":"ok"}` for `GET /health`, JSON 404s for unknown `/api` routes, JSON 400s for malformed JSON, consistent `{"error":{"code","message"}}` error payloads without leaking stack traces, and safe static file serving from `public/` with path-traversal protection.
+4. `src/server.js` and `src/config.js` reading `PORT` from the environment (defaulting to `3000`), along with a `"start"` script in `package.json`.
+5. Automated tests using `node:test` covering all allowed and illegal booking state transitions, router `:params` matching, and live HTTP requests against `/health`, error routes, and static files.
+
+**What came back:**
+- `docs/architecture.md` with Mermaid flowchart, ER diagram, and state diagram plus explicit boundary sentences for the HTTP, Services, Domain Rules, and Repositories layers.
+- `src/domain/bookingStateMachine.js` defining `BOOKING_STATES`, `FINAL_BOOKING_STATES`, `ALLOWED_BOOKING_TRANSITIONS`, `canTransition`, and `assertTransition` without altering `src/domain/inventory.js` or existing Build 1–2 modules.
+- `src/http/router.js` compiling parameterized paths into regular expressions and decoding `:params`.
+- `src/http/app.js` handling `/health`, JSON body parsing (`INVALID_JSON` 400 on malformed payloads), consistent `{"error":{"code","message"}}` responses, static file serving from `public/` with path traversal checks, and catching unexpected errors cleanly without exposing stack traces.
+- `src/config.js`, `src/server.js`, updated `package.json` (`"start": "node src/server.js"` and `"test": "node --test"`), and `test/build-3.test.js`.
+- Verified live server behavior (`GET /api/nonexistent` returned `404 Not Found` with `{"error":{"code":"NOT_FOUND","message":"Route not found: /api/nonexistent"}}`).
+
+**What was wrong / what I changed:**
+- Nothing functionally broken in the generated code; all state transitions, HTTP error shapes, path-traversal guards, and tests worked as specified.
+- *(Optional — update if you adjusted anything during review, e.g.:)* Left `src/domain/inventory.js` untouched for Build 3 so existing functionality stayed intact, deferring service-layer wiring of `bookingStateMachine.js` to Build 4.
+```
