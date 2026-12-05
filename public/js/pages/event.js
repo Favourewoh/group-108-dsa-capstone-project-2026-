@@ -1,0 +1,264 @@
+import { createBooking, getEvent, pay } from '../api.js';
+import { clear, el, formatCents, formatDate } from '../ui.js';
+
+const HOLD_MINUTES = 10;
+
+const titleNode = document.getElementById('event-title');
+const metaNode = document.getElementById('event-meta');
+const tiersNode = document.getElementById('tiers-list');
+const summaryNode = document.getElementById('booking-summary');
+const countdownNode = document.getElementById('countdown');
+const countdownNoteNode = document.getElementById('countdown-note');
+const form = document.getElementById('payment-form');
+const cardInput = document.getElementById('card-number');
+const payButton = document.getElementById('pay-button');
+const messageNode = document.getElementById('message');
+
+const params = new URLSearchParams(window.location.search);
+const eventId = params.get('id');
+
+let currentEvent = null;
+let activeBooking = null;
+let countdownTimer = null;
+
+function showMessage(text, type = 'info') {
+  messageNode.className = `message ${type}`.trim();
+  messageNode.textContent = text;
+}
+
+function clearMessage() {
+  messageNode.className = 'message';
+  messageNode.textContent = '';
+}
+
+function maxQuantity(tier) {
+  return Math.max(0, Math.min(10, Number(tier.seatsLeft) || 0));
+}
+
+function renderSummary() {
+  clear(summaryNode);
+  summaryNode.className = 'booking-summary';
+
+  if (!activeBooking) {
+    summaryNode.classList.add('muted');
+    summaryNode.textContent = 'Select a tier to start.';
+    return;
+  }
+
+  const tier = (currentEvent?.tiers || []).find((item) => item.id === activeBooking.tierId);
+  const tierName = tier ? tier.name : 'Selected tier';
+  summaryNode.append(
+    el('p', { className: 'summary-title', text: currentEvent?.title || 'Event' }),
+    el('p', { text: `Tier: ${tierName}` }),
+    el('p', { text: `Quantity: ${activeBooking.quantity}` }),
+    el('p', { text: `Total: ${formatCents(activeBooking.amountCents)}` }),
+    el('p', { text: `Reference: ${activeBooking.reference}` }),
+    el('p', { text: `Status: ${activeBooking.status}` }),
+  );
+}
+
+function stopCountdown() {
+  if (countdownTimer) {
+    window.clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+}
+
+function formatRemaining(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function syncPaymentState() {
+  const hasPayableBooking = Boolean(activeBooking && activeBooking.status === 'pending');
+  payButton.disabled = !hasPayableBooking;
+}
+
+function updateCountdown() {
+  if (!activeBooking || !activeBooking.holdExpiresAt) {
+    countdownNode.textContent = '10:00';
+    countdownNode.classList.remove('expired');
+    countdownNoteNode.textContent = 'Start a booking to begin the countdown.';
+    syncPaymentState();
+    return;
+  }
+
+  const remaining = Date.parse(activeBooking.holdExpiresAt) - Date.now();
+  countdownNode.textContent = formatRemaining(remaining);
+
+  if (remaining <= 0) {
+    countdownNode.classList.add('expired');
+    countdownNoteNode.textContent = 'This seat hold has expired. Start a new booking.';
+    if (activeBooking.status === 'pending') {
+      activeBooking.status = 'cancelled';
+      renderSummary();
+      showMessage('Your seat hold expired. Choose a tier and book again.', 'error');
+    }
+    stopCountdown();
+    syncPaymentState();
+    return;
+  }
+
+  countdownNode.classList.remove('expired');
+  countdownNoteNode.textContent = `Seats are held for ${HOLD_MINUTES} minutes. Complete payment before the timer ends.`;
+  syncPaymentState();
+}
+
+function startCountdown() {
+  stopCountdown();
+  updateCountdown();
+  countdownTimer = window.setInterval(updateCountdown, 1000);
+}
+
+function quantityOptions(tier) {
+  const max = maxQuantity(tier);
+  const options = [];
+  for (let value = 1; value <= max; value += 1) {
+    options.push(el('option', { value: String(value), text: String(value) }));
+  }
+  return options;
+}
+
+function tierCard(tier) {
+  const soldOut = Number(tier.seatsLeft) <= 0;
+  const limit = maxQuantity(tier);
+  const quantityId = `quantity-${tier.id}`;
+  const select = el('select', {
+    id: quantityId,
+    name: quantityId,
+    disabled: soldOut,
+  }, soldOut ? [el('option', { value: '0', text: '0' })] : quantityOptions(tier));
+
+  const button = el('button', {
+    type: 'button',
+    className: 'button',
+    disabled: soldOut,
+    onClick: async () => {
+      clearMessage();
+      const quantity = Number(select.value);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > limit) {
+        showMessage(`Choose a quantity between 1 and ${limit || 0}.`, 'error');
+        return;
+      }
+      button.disabled = true;
+      try {
+        const booking = await createBooking({ tierId: tier.id, quantity });
+        activeBooking = booking;
+        cardInput.value = '';
+        renderSummary();
+        startCountdown();
+        showMessage(`Booking ${booking.reference} created. Pay before the countdown ends.`, 'info');
+        await loadEvent();
+      } catch (err) {
+        showMessage(err?.error?.message || 'Could not create booking.', 'error');
+      } finally {
+        if (currentEvent) {
+          renderTiers(currentEvent.tiers || []);
+        }
+      }
+    },
+  }, [soldOut ? 'Sold out' : 'Book tickets']);
+
+  return el('article', { className: `tier-card${soldOut ? ' soldout' : ''}` }, [
+    el('div', { className: 'tier-head' }, [
+      el('div', {}, [
+        el('h3', { text: tier.name }),
+        el('p', { text: `${formatCents(tier.priceCents)} per ticket` }),
+      ]),
+      el('div', { className: 'badge-row' }, [
+        el('span', { className: `badge ${soldOut ? 'soldout' : 'available'}`, text: soldOut ? 'Sold out' : `${tier.seatsLeft} seats left` }),
+      ]),
+    ]),
+    el('p', { className: 'muted', text: soldOut ? 'This tier is sold out and cannot be booked.' : `You can book up to ${limit} ticket${limit === 1 ? '' : 's'} at a time.` }),
+    el('div', { className: 'tier-controls' }, [
+      el('div', { className: 'field' }, [
+        el('label', { for: quantityId, text: `Quantity for ${tier.name}` }),
+        select,
+      ]),
+      button,
+    ]),
+  ]);
+}
+
+function renderTiers(tiers) {
+  clear(tiersNode);
+  if (!tiers.length) {
+    tiersNode.append(el('div', { className: 'empty-state', text: 'No ticket tiers are available for this event yet.' }));
+    return;
+  }
+  for (const tier of tiers) {
+    tiersNode.append(tierCard(tier));
+  }
+}
+
+async function loadEvent() {
+  if (!eventId) {
+    titleNode.textContent = 'Event not found';
+    metaNode.textContent = 'Missing event id.';
+    clear(tiersNode);
+    tiersNode.append(el('div', { className: 'empty-state', text: 'Use a link from the events page.' }));
+    return;
+  }
+
+  try {
+    const event = await getEvent(eventId);
+    currentEvent = event;
+    titleNode.textContent = event.title;
+    metaNode.textContent = `${event.venue} • ${event.city} • ${formatDate(event.date)}`;
+    renderTiers(event.tiers || []);
+  } catch (err) {
+    titleNode.textContent = 'Event not found';
+    metaNode.textContent = 'This event could not be loaded.';
+    clear(tiersNode);
+    tiersNode.append(el('div', { className: 'empty-state', text: err?.error?.message || 'Event not found.' }));
+  }
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearMessage();
+
+  if (!activeBooking || activeBooking.status !== 'pending') {
+    showMessage('Create a booking before paying.', 'error');
+    syncPaymentState();
+    return;
+  }
+
+  const remaining = Date.parse(activeBooking.holdExpiresAt) - Date.now();
+  if (remaining <= 0) {
+    updateCountdown();
+    return;
+  }
+
+  payButton.disabled = true;
+  try {
+    const paid = await pay({
+      reference: activeBooking.reference,
+      cardNumber: cardInput.value,
+      booking: activeBooking,
+    });
+    activeBooking = paid;
+    renderSummary();
+    stopCountdown();
+    countdownNode.classList.remove('expired');
+    countdownNoteNode.textContent = 'Payment received. Your booking is confirmed.';
+    showMessage(`Payment successful. Booking ${paid.reference} is paid.`, 'success');
+  } catch (err) {
+    showMessage(err?.error?.message || 'Payment failed.', 'error');
+    if (err?.error?.code === 'PAYMENT_DECLINED') {
+      cardInput.focus();
+    }
+    if (err?.error?.code === 'INVALID_STATE' || err?.error?.code === 'INVALID_TRANSITION') {
+      renderSummary();
+      updateCountdown();
+    }
+  } finally {
+    syncPaymentState();
+  }
+});
+
+renderSummary();
+updateCountdown();
+await loadEvent();

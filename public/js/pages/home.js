@@ -1,0 +1,84 @@
+import { listEvents } from '../api.js';
+import { clear, el, formatCents, formatDate } from '../ui.js';
+
+const form = document.getElementById('filters-form');
+const resetButton = document.getElementById('reset-filters');
+const citySelect = document.getElementById('city');
+const listNode = document.getElementById('events-list');
+const summaryNode = document.getElementById('results-summary');
+
+function readCriteria() {
+  const data = new FormData(form);
+  return {
+    q: String(data.get('q') || '').trim(),
+    city: String(data.get('city') || '').trim(),
+    maxPriceCents: String(data.get('maxPriceCents') || '').trim(),
+    sort: String(data.get('sort') || 'date'),
+  };
+}
+
+function eventCard(event) {
+  const soldOut = event.seatsLeft <= 0;
+  const minPrice = event.minPriceCents === null ? 'No tickets yet' : `From ${formatCents(event.minPriceCents)}`;
+
+  return el('article', { className: 'event-card' }, [
+    el('div', { className: 'badge-row' }, [
+      el('span', { className: `badge ${soldOut ? 'soldout' : 'available'}`, text: soldOut ? 'Sold out' : `${event.seatsLeft} seats left` }),
+      el('span', { className: 'badge', text: event.city }),
+    ]),
+    el('h3', {}, [el('a', { href: `/event.html?id=${encodeURIComponent(event.id)}`, text: event.title })]),
+    el('p', { className: 'event-meta', text: `${event.venue} • ${formatDate(event.date)}` }),
+    el('p', { className: 'price-line', text: minPrice }),
+    el('p', { className: 'event-meta', text: soldOut ? 'No seats available right now.' : 'Tickets available.' }),
+    el('div', { className: 'actions' }, [
+      el('a', { className: 'button', href: `/event.html?id=${encodeURIComponent(event.id)}`, text: 'View event' }),
+    ]),
+  ]);
+}
+
+function renderEvents(events) {
+  clear(listNode);
+  if (events.length === 0) {
+    summaryNode.textContent = 'No published events match these filters.';
+    listNode.append(el('div', { className: 'empty-state', text: 'Try clearing a filter or choosing a different city.' }));
+    return;
+  }
+
+  summaryNode.textContent = `${events.length} event${events.length === 1 ? '' : 's'} found.`;
+  for (const event of events) {
+    listNode.append(eventCard(event));
+  }
+}
+
+async function loadCities() {
+  const result = await listEvents({ sort: 'date' });
+  const cities = [...new Set(result.events.map((event) => event.city))].sort((a, b) => a.localeCompare(b));
+  for (const city of cities) {
+    citySelect.append(el('option', { value: city, text: city }));
+  }
+}
+
+async function loadEvents() {
+  summaryNode.textContent = 'Loading events...';
+  clear(listNode);
+  try {
+    const result = await listEvents(readCriteria());
+    renderEvents(result.events);
+  } catch (err) {
+    summaryNode.textContent = 'Could not load events.';
+    listNode.append(el('div', { className: 'empty-state', text: err?.error?.message || 'Something went wrong.' }));
+  }
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void loadEvents();
+});
+
+resetButton.addEventListener('click', () => {
+  form.reset();
+  void loadEvents();
+});
+
+await loadCities();
+await loadEvents();
