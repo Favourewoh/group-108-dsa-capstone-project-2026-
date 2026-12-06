@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { getToken } from '../session.js';
 import {
   clear,
@@ -207,6 +207,24 @@ function tierCard(tier) {
     [soldOut ? 'Sold out' : 'Book tickets'],
   );
 
+    const waitBtn = soldOut ? el('button', {
+    type: 'button',
+    className: 'button button-secondary',
+    text: 'Join waitlist',
+    onClick: async () => {
+      clearMessage();
+      if (!getToken()) { showMessage('Please log in before joining the waitlist.', 'error'); return; }
+      waitBtn.disabled = true; waitBtn.textContent = 'Joining...';
+      try {
+        await joinWaitlist(tier.id);
+        showMessage(`You joined the waitlist for ${tier.name}. We will offer a seat if one opens up.`, 'success');
+      } catch (err) {
+        showMessage(err?.error?.message || 'Could not join waitlist.', 'error');
+        waitBtn.disabled = false; waitBtn.textContent = 'Join waitlist';
+      }
+    },
+  }) : null;
+
   return el('article', { className: `tier-card${soldOut ? ' soldout' : ''}` }, [
     el('div', { className: 'tier-head' }, [
       el('div', {}, [
@@ -223,7 +241,7 @@ function tierCard(tier) {
     el('p', {
       className: 'muted',
       text: soldOut
-        ? 'This tier is sold out and cannot be booked.'
+        ? 'This tier is sold out. Join the waitlist to get a timed offer if a seat opens.'
         : `You can book up to ${limit} ticket${limit === 1 ? '' : 's'} at a time.`,
     }),
     el('div', { className: 'tier-controls' }, [
@@ -231,7 +249,7 @@ function tierCard(tier) {
         el('label', { for: quantityId, text: `Quantity for ${tier.name}` }),
         select,
       ]),
-      button,
+      soldOut ? waitBtn : button,
     ]),
   ]);
 }

@@ -150,6 +150,11 @@ function mapDomainErrorStatus(code) {
     case 'SOLD_OUT':
     case 'INVALID_STATE':
     case 'INVALID_TRANSITION':
+    case 'BOOKING_EXPIRED':
+    case 'EVENT_STARTED':
+    case 'NOT_SOLD_OUT':
+    case 'ALREADY_ON_WAITLIST':
+    case 'OFFER_EXPIRED':
       return 409;
     case 'PAYLOAD_TOO_LARGE':
       return 413;

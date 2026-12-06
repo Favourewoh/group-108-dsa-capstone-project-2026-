@@ -4,6 +4,7 @@ import {
   BOOKING_STATES,
   assertTransition,
 } from '../domain/bookingStateMachine.js';
+import { calculateRefund } from '../domain/refundPolicy.js';
 
 const MIN_TICKETS_PER_BOOKING = 1;
 const MAX_TICKETS_PER_BOOKING = 10;
@@ -30,12 +31,18 @@ function ticketQuantity(value) {
   return value;
 }
 
-export function createBookingService({ repository, paymentGateway } = {}) {
+export function createBookingService({ repository, paymentGateway, clock, seatService } = {}) {
   if (!repository) {
     throw new TypeError('repository is required');
   }
   if (!paymentGateway) {
     throw new TypeError('paymentGateway is required');
+  }
+  if (!clock) {
+    throw new TypeError('clock is required');
+  }
+  if (!seatService) {
+    throw new TypeError('seatService is required');
   }
 
   async function getBookingOrThrow(reference) {
@@ -80,7 +87,6 @@ export function createBookingService({ repository, paymentGateway } = {}) {
       ? attendeeId
       : nonEmptyString(input.attendeeName, 'attendeeName');
 
-    // Atomic conditional UPDATE in SQLite; throws SOLD_OUT if 0 rows changed.
     await repository.reserveSeats(tier.id, quantity);
 
     const totalCents = tier.priceCents * quantity;
@@ -96,7 +102,7 @@ export function createBookingService({ repository, paymentGateway } = {}) {
       totalCents,
       amountCents: totalCents,
       status: BOOKING_STATES.PENDING,
-      createdAt: new Date().toISOString(),
+      createdAt: clock.iso(),
     };
 
     try {
@@ -119,6 +125,9 @@ export function createBookingService({ repository, paymentGateway } = {}) {
     if (booking.userId !== payerId) {
       throw new DomainError(ErrorCodes.FORBIDDEN, 'Only the person who booked can pay for it');
     }
+    if (booking.status === BOOKING_STATES.CANCELLED && booking.expiredAt) {
+      throw new DomainError(ErrorCodes.BOOKING_EXPIRED, 'This booking has expired');
+    }
 
     assertTransition(booking.status, BOOKING_STATES.PAID);
 
@@ -134,11 +143,19 @@ export function createBookingService({ repository, paymentGateway } = {}) {
       );
     }
 
-    booking.status = BOOKING_STATES.PAID;
-    booking.paidAt = new Date().toISOString();
-    booking.paymentId = result.chargeId;
-    await repository.updateBooking(booking);
-    return booking;
+    const updated = await repository.compareAndSetBookingStatus(booking.id, BOOKING_STATES.PENDING, {
+      status: BOOKING_STATES.PAID,
+      paidAt: clock.iso(),
+      paymentId: result.chargeId,
+    });
+    if (!updated) {
+      const latest = await getBookingOrThrow(reference);
+      if (latest.status === BOOKING_STATES.CANCELLED && latest.expiredAt) {
+        throw new DomainError(ErrorCodes.BOOKING_EXPIRED, 'This booking has expired');
+      }
+      throw new DomainError(ErrorCodes.INVALID_TRANSITION, `Cannot transition booking from "${latest.status}" to "paid"`);
+    }
+    return updated;
   }
 
   async function cancelBooking(reference, { userId } = {}) {
@@ -147,20 +164,86 @@ export function createBookingService({ repository, paymentGateway } = {}) {
     if (booking.userId !== cancellerId) {
       throw new DomainError(ErrorCodes.FORBIDDEN, 'Only the person who booked can cancel it');
     }
-    if (booking.status !== BOOKING_STATES.PENDING) {
-      throw new DomainError(
-        ErrorCodes.INVALID_STATE,
-        'Only unpaid bookings can be cancelled',
-      );
+
+    if (booking.status === BOOKING_STATES.PENDING) {
+      assertTransition(booking.status, BOOKING_STATES.CANCELLED);
+      const updated = await repository.compareAndSetBookingStatus(booking.id, BOOKING_STATES.PENDING, {
+        status: BOOKING_STATES.CANCELLED,
+        cancelledAt: clock.iso(),
+      });
+      if (!updated) {
+        const latest = await getBookingOrThrow(reference);
+        throw new DomainError(ErrorCodes.INVALID_TRANSITION, `Cannot transition booking from "${latest.status}" to "cancelled"`);
+      }
+      await seatService.freeSeats({ tierId: booking.tierId, quantity: booking.quantity, eventId: booking.eventId });
+      return updated;
     }
 
-    assertTransition(booking.status, BOOKING_STATES.CANCELLED);
+    if (booking.status === BOOKING_STATES.PAID) {
+      const event = await repository.getEvent(booking.eventId);
+      if (!event) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Event not found: ${booking.eventId}`);
+      }
+      const startsAt = event.startsAt ?? event.date;
+      const { refundCents } = calculateRefund({
+        amountCents: booking.amountCents ?? booking.totalCents,
+        startsAt,
+        now: clock.now(),
+      });
 
-    await repository.releaseSeats(booking.tierId, booking.quantity);
-    booking.status = BOOKING_STATES.CANCELLED;
-    booking.cancelledAt = new Date().toISOString();
-    await repository.updateBooking(booking);
-    return booking;
+      assertTransition(booking.status, BOOKING_STATES.REFUNDED);
+
+      if (refundCents > 0) {
+        const result = await paymentGateway.refund({
+          bookingReference: booking.reference,
+          amountCents: refundCents,
+          paymentId: booking.paymentId,
+        });
+        if (!result?.success) {
+          throw new DomainError(ErrorCodes.CONFLICT, 'Refund could not be processed');
+        }
+      }
+
+      const updated = await repository.compareAndSetBookingStatus(booking.id, BOOKING_STATES.PAID, {
+        status: BOOKING_STATES.REFUNDED,
+        cancelledAt: clock.iso(),
+        refundedAt: clock.iso(),
+        refundCents,
+      });
+      if (!updated) {
+        const latest = await getBookingOrThrow(reference);
+        throw new DomainError(ErrorCodes.INVALID_TRANSITION, `Cannot transition booking from "${latest.status}" to "refunded"`);
+      }
+
+      await seatService.freeSeats({ tierId: booking.tierId, quantity: booking.quantity, eventId: booking.eventId });
+      return updated;
+    }
+
+    throw new DomainError(
+      ErrorCodes.INVALID_TRANSITION,
+      `Cannot transition booking from "${booking.status}" to "cancelled"`,
+    );
+  }
+
+  async function refundQuote(reference, { userId } = {}) {
+    const booking = await getBookingOrThrow(reference);
+    const requesterId = nonEmptyString(userId, 'userId');
+    if (booking.userId !== requesterId) {
+      throw new DomainError(ErrorCodes.FORBIDDEN, 'Only the person who booked can view this refund quote');
+    }
+    if (booking.status !== BOOKING_STATES.PAID) {
+      return { reference: booking.reference, status: booking.status, refundCents: 0, rate: 0 };
+    }
+    const event = await repository.getEvent(booking.eventId);
+    if (!event) {
+      throw new DomainError(ErrorCodes.NOT_FOUND, `Event not found: ${booking.eventId}`);
+    }
+    const quote = calculateRefund({
+      amountCents: booking.amountCents ?? booking.totalCents,
+      startsAt: event.startsAt ?? event.date,
+      now: clock.now(),
+    });
+    return { reference: booking.reference, status: booking.status, ...quote };
   }
 
   return {
@@ -168,5 +251,6 @@ export function createBookingService({ repository, paymentGateway } = {}) {
     getBooking,
     payBooking,
     cancelBooking,
+    refundQuote,
   };
 }

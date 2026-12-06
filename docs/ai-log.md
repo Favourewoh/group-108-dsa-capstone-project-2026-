@@ -230,3 +230,88 @@ Full implementations for password and token helpers, SQLite user storage and col
 - **Router route-list assumption in tests:** The first test draft assumed `createRouter()` exposed a public `.routes` array, which returned `404` because `routes` is encapsulated inside `router.js`. Updated the test setup to pass `routers: [authRouter]` directly into `createApp(...)`.
 - **Route handlers still checking `x-user-id`:** `src/http/routes.js` initially returned `401` on organizer event creation because it still read `x-user-id` instead of using `guards.requireRole('organizer')` and `guards.requireUser`. Updated `src/http/routes.js` to use bearer-token guards, role checks, ownership checks, and `GET /api/events/mine` and `GET /api/bookings`.
 - **Legacy Build 4 test using `x-user-id`:** `test/build-4.test.js` failed with `401 !== 201` because it sent `x-user-id` headers rather than signing up/logging in and sending `Authorization: Bearer <token>`. Updated `test/build-4.test.js` to use bearer tokens and match Build 7's `404` response when another user attempts to access a booking they do not own.
+
+
+## Build 8 — Refunds, waitlist, expiry, real test suite
+
+### Prompt 1: Build 8 prompt (docs/build-8.md)
+
+**What I asked:**
+
+I provided `README.md`, `docs/user-stories.md`, `docs/build-8.md`, everything in `src/` and `test/`, and pasted the Build 8 prompt from `docs/build-8.md`. The ask was to build Build 8 of the Event Ticketing capstone in plain ES modules (Node 22.13+, no outside packages) on top of Build 7, with:
+
+1. `src/lib/clock.js`: a controllable clock (`now`, `nowMs`, `iso`) that the code asks for time, so tests can set "now".
+2. `src/domain/refundPolicy.js`: a pure `calculateRefund({ amountCents, startsAt, now })` — 7 days or more before start = 100%, 2 days or more = 50%, under 2 days = 0%; an exact boundary belongs to the better tier; an event that has started throws `EVENT_STARTED`; `Math.floor` on cents; whole-cent money.
+3. Cancelling a paid booking: use the booking state machine, call the mock gateway's `refund`, release seats exactly once, reject cancelling twice, and do it with a compare-and-set on booking status.
+4. `src/services/seatService.js` + `src/services/waitlistService.js`: freed seats are offered to the first person on the waitlist, seats are held for that person for the offer time, passed to the next person if the offer expires; `POST /api/waitlist` to join (`NOT_SOLD_OUT` if seats remain, `ALREADY_ON_WAITLIST` on a repeat); an accept route (`OFFER_EXPIRED` after the deadline).
+5. `src/jobs/maintenance.js`: cancel pending bookings older than the hold time and release seats, then offer freed seats to the waitlist; tests call the job directly; the server runs it with `setInterval`.
+6. UI: cancelling shows the refund amount before confirming; sold-out tiers offer "Join waitlist"; an offer shows a countdown and an Accept button.
+7. Tests for every rule: each refund boundary (exactly 7 days, 6 days 23 hours, exactly 2 days, 1 day 23 hours), cancelling twice, waitlist order, an offer expiring and passing on, and an unpaid hold expiring. Rules: money is whole cents; seats are never released twice; a waitlist offer really holds the seats.
+
+**What came back:**
+
+- `src/lib/clock.js` with `createClock` + `systemClock`.
+- `src/domain/refundPolicy.js` pure `calculateRefund`, `EVENT_STARTED`, `Math.floor`, boundary logic (`diffMs >= 7d => 1`, `>= 2d => 0.5`, else `0`).
+- Cancelling a paid booking refunds per policy via `paymentGateway.refund`, transitions `paid -> refunded`, `compareAndSetBookingStatus` (CAS), releases seats once; already-cancelled/refunded rejected.
+- `src/services/seatService.js` (`freeSeats`): freed seats go to the first waiting waitlist entry, held for `offerHoldMs`, remainder released to public; `src/services/waitlistService.js` (`joinWaitlist`, `listMyOffers`, `acceptOffer`).
+- Waitlist routes `POST /api/waitlist`, `GET /api/waitlist/offers`, `POST /api/waitlist/offers/:id/accept`; refund-quote route `GET /api/bookings/:reference/refund-quote`; `POST /api/maintenance/run`.
+- `src/jobs/maintenance.js` `createMaintenanceJobs` (`expirePendingHolds`, `expireWaitlistOffers`, `runOnce`); `holdMs`; `expiredAt`.
+- `src/domain/errors.js` adds `BOOKING_EXPIRED`, `EVENT_STARTED`, `NOT_SOLD_OUT`, `ALREADY_ON_WAITLIST`, `OFFER_EXPIRED`; `src/http/app.js` maps them to 409; `src/lib/mockPaymentGateway.js` adds `refund`; SQLite schema adds `expired_at`, `refunded_at`, `refund_cents`, `waitlist_entries`; repository adds waitlist + `listExpiredPendingBookings` + CAS helpers.
+- Paying an expired hold rejected with `BOOKING_EXPIRED`; `paid` bookings unaffected by hold expiry.
+- UI in `public/js/pages/event.js` (Join waitlist on sold-out, offer countdown + Accept) and `public/js/pages/tickets.js` (refund amount before cancel, `Cancel & refund`, refund info); `public/js/api.js` exposes waitlist + refund-quote.
+- `test/build-8.test.js` (Build 8 suite) and a separate refund-boundary unit test.
+
+**What was wrong (or "nothing"):**
+
+Not "nothing". On the first `npm test`, **60 tests, 59 pass, 1 fail**. The failure was in legacy `test/build-4.test.js`: it still expected cancelling a **paid** booking to be rejected with `409 INVALID_STATE`, but Build 8 changes that rule — cancelling a paid booking is now allowed and returns `200` with `status: "refunded"` plus `refundCents`. A second issue was that the Build 4 test event used `startsAt: 2026-12-05T17:00:00Z` (today's date), which made the result depend on the real wall-clock time and could now throw `EVENT_STARTED`. Reviewing against `docs/build-8.md`, I also found two gaps: (a) `src/server.js` exposed `POST /api/maintenance/run` and built the maintenance job, but never scheduled it with `setInterval` as the prompt requires; (b) the Build 8 test only spot-checked 3 refund points rather than every boundary. I moved to **Prompt 2** to fix these.
+
+### Prompt 2: Fix the Build 4/8 semantic clash, schedule maintenance, complete boundary tests, re-run checks
+
+**What I asked:**
+
+"Re-run `npm test`. Fix the regression in `test/build-4.test.js` for Build 8's new paid-cancellation/refund behavior, make `src/server.js` run `maintenance.runOnce()` on a `setInterval`, add unit tests for every refund boundary (exactly 7 days, 6 days 23 hours, exactly 2 days, 1 day 23 hours, event started, `Math.floor`, invalid inputs), and report the real totals."
+
+**What came back:**
+
+- `test/build-4.test.js` updated for Build 8 semantics and made deterministic: event `startsAt` moved to `2027-12-05T17:00:00Z` (clearly in the future); paid-cancel now asserts `200`, `status: "refunded"`, `refundCents: 1000000` (event > 7 days out => 100%); seat expectation corrected because a paid-cancel now releases seats once (`seatsLeft` back to full capacity `3`). Seats math re-traced: capacity 3 → book 2 → pay → refunded-cancel (+2) → book 1 → cancel (+1) → 3.
+- `src/server.js` now schedules `setInterval(() => { void maintenance.runOnce().catch(...); }, 60_000)` sharing the same repository + clock + a `createSeatService`, with `unref()` so the timer never keeps the process alive; the existing `POST /api/maintenance/run` route is kept for tests. No change for tests, which drive `createApp`/`createApiRouter` directly.
+- New `test/refundPolicy.test.js` unit-tests `calculateRefund` for every boundary: exactly 7 days => 100%; 6 days 23 hours => 50%; exactly 2 days => 50%; 1 day 23 hours => 0%; 7d+1h => 100%; 2d+1h => 50%; `Math.floor` on odd cents in the 50% tier; `EVENT_STARTED` at/after start; rejects non-integer/negative `amountCents`; rejects invalid dates.
+- `npm test` (Node 24, `node --test`, zero external packages): **71 tests, 7 suites, 71 pass, 0 fail**. The only output is Node's `ExperimentalWarning` that `node:sqlite` is experimental — not a test failure. Build 8 suite green: refund boundaries, repeat-cancel/no-double-release, unpaid-hold expiry + `BOOKING_EXPIRED`, paid-unaffected, waitlist FIFO + timed offer + accept + offer-expiry-passes-on; Build 4, Build 7, S08 oversell (50 racing bookings on 1 seat → exactly 1 success / 49 `SOLD_OUT`), S02–S06, and `mergeSort` all still green.
+
+**What was wrong (or "nothing"):**
+
+Resolved. The single Prompt 1 failure was a stale Build 4 expectation (`INVALID_STATE` for cancelling paid) superseded by Build 8's refund-on-cancel rule; the test now asserts the new behavior and uses a fixed future date so it is not flaky. The `setInterval` server scheduling and the full refund-boundary test coverage were added to match `docs/build-8.md`. `npm test` is green. Files changed for Prompt 2: `test/build-4.test.js`, `test/refundPolicy.test.js` (new), `src/server.js`. A pre-existing leftover `_tmp_debug.mjs` scratch file and generated SQLite files (`data/ticketing.db-shm`, `data/ticketing.db-wal`) were **not** committed.
+
+### Files changed (Build 8)
+
+- `src/lib/clock.js` (new)
+- `src/domain/refundPolicy.js` (new)
+- `src/domain/errors.js`
+- `src/services/bookingService.js`
+- `src/services/seatService.js` (new)
+- `src/services/waitlistService.js` (new)
+- `src/jobs/maintenance.js` (new)
+- `src/http/routes.js`
+- `src/http/app.js`
+- `src/server.js`
+- `src/lib/mockPaymentGateway.js`
+- `src/db/schema.sql`
+- `src/db/connection.js`
+- `src/repositories/memory.js`
+- `src/repositories/sqlite.js`
+- `public/js/api.js`
+- `public/js/pages/event.js`
+- `public/js/pages/tickets.js`
+- `test/build-8.test.js` (new)
+- `test/refundPolicy.test.js` (new)
+- `test/build-4.test.js`
+- `test/oversell.test.js`
+- `docs/ai-log.md`
+
+### Unsure / rules to re-check
+
+- **Cancelling a paid booking uses `paid -> refunded`**, not `paid -> cancelled`. The Build 3 state machine allows both `paid -> cancelled` and `paid -> refunded`; Build 8's wording ("cancel a booking and get a refund") suggests refund. I transition paid bookings to `refunded`. Re-check against the intended final-state convention.
+- **Waitlist-held seats:** when a seat is freed and offered to a waitlister, the tier's `sold` is left unchanged (seat stays held for the offer holder); it is only released back to public if the offer expires unaccepted. Confirm `sold` accounting matches expectations.
+- **`OFFER_EXPIRED`** is raised when accepting after `expiresAt`; expiry is also processed by `expireWaitlistOffers`. Re-check the accept/expiry race.
+- **EVENT_STARTED** is thrown by `calculateRefund` when `now >= startsAt`, which makes cancelling a paid booking for an already-started event fail. Re-check whether paid-cancel-after-start should instead refund 0% and release seats (S09 says 1 day away => nothing refunded but seats released, which still applies while the event has not started).
+- **`docs/debugging-exercise.md`** is referenced by the prompt but "when your instructor gives it to you"; it is not present, so the debugging write-up could not be completed here.

@@ -1,4 +1,4 @@
-import { cancelBooking, listMyBookings, pay } from '../api.js';
+import { cancelBooking, getRefundQuote, listMyBookings, listMyOffers, acceptOffer, pay } from '../api.js';
 import { getToken } from '../session.js';
 import {
   clear,
@@ -14,6 +14,8 @@ const navNode = document.getElementById('site-nav');
 const listNode = document.getElementById('bookings-list');
 const countNode = document.getElementById('bookings-count');
 const messageNode = document.getElementById('tickets-message');
+const offersNode = document.getElementById('offers-list');
+const offersCountNode = document.getElementById('offers-count');
 
 renderNav(navNode, { active: 'tickets' });
 
@@ -25,6 +27,17 @@ function showMessage(text, type = 'info') {
 function bookingCard(booking) {
   const amount = booking.amountCents ?? booking.totalCents ?? 0;
   const actions = [];
+  const refundInfo = el('p', { className: 'event-meta small muted', text: '' });
+
+  async function loadQuote() {
+    if (booking.status !== 'paid') return;
+    try {
+      const quote = await getRefundQuote(booking.reference);
+      refundInfo.textContent = `If you cancel now: refund ${formatCents(quote.refundCents || 0)} (${Math.round((quote.rate || 0) * 100)}%).`;
+    } catch {
+      refundInfo.textContent = 'If you cancel now: refund amount unavailable.';
+    }
+  }
 
   if (booking.status === 'pending') {
     const payBtn = el('button', {
@@ -37,7 +50,7 @@ function bookingCard(booking) {
         try {
           await pay({ reference: booking.reference, paymentToken: 'tok_success' });
           showMessage(`Booking ${booking.reference} paid.`, 'success');
-          await loadBookings();
+          await loadAll();
         } catch (err) {
           showMessage(err?.error?.message || 'Could not pay for booking.', 'error');
           payBtn.disabled = false;
@@ -56,7 +69,7 @@ function bookingCard(booking) {
         try {
           await cancelBooking(booking.reference);
           showMessage(`Booking ${booking.reference} cancelled and seats released.`, 'info');
-          await loadBookings();
+          await loadAll();
         } catch (err) {
           showMessage(err?.error?.message || 'Could not cancel booking.', 'error');
           cancelBtn.disabled = false;
@@ -66,6 +79,30 @@ function bookingCard(booking) {
     });
 
     actions.push(payBtn, cancelBtn);
+  }
+
+  if (booking.status === 'paid') {
+    const cancelBtn = el('button', {
+      type: 'button',
+      className: 'button button-secondary button-small',
+      text: 'Cancel & refund',
+      onClick: async () => {
+        cancelBtn.disabled = true;
+        cancelBtn.textContent = 'Cancelling...';
+        try {
+          const updated = await cancelBooking(booking.reference);
+          const refund = formatCents(updated.refundCents ?? 0);
+          showMessage(`Booking ${booking.reference} cancelled. Refund: ${refund}.`, updated.refundCents > 0 ? 'success' : 'info');
+          await loadAll();
+        } catch (err) {
+          showMessage(err?.error?.message || 'Could not cancel booking.', 'error');
+          cancelBtn.disabled = false;
+          cancelBtn.textContent = 'Cancel & refund';
+        }
+      },
+    });
+    actions.push(cancelBtn);
+    void loadQuote();
   }
 
   return el('article', { className: 'booking-card' }, [
@@ -78,14 +115,87 @@ function bookingCard(booking) {
         }),
       ]),
       el('span', {
-        className: `badge ${booking.status === 'paid' ? 'available' : 'soldout'}`,
+        className: `badge ${booking.status === 'paid' ? 'available' : booking.status === 'refunded' ? 'soldout' : 'soldout'}`,
         text: booking.status,
       }),
     ]),
     el('p', { className: 'price-line', text: `Total: ${formatCents(amount)}` }),
+    booking.refundCents !== undefined && booking.refundCents !== null
+      ? el('p', { className: 'event-meta small', text: `Refund: ${formatCents(booking.refundCents)}` })
+      : null,
+    booking.status === 'paid' ? refundInfo : null,
     el('p', { className: 'event-meta small', text: `Tier ID: ${booking.tierId}` }),
     actions.length > 0 ? el('div', { className: 'actions' }, actions) : null,
   ]);
+}
+
+function offerCard(offer) {
+  const expiresMs = Date.parse(offer.expiresAt);
+  const countdown = el('span', { className: 'countdown', text: '' });
+  const acceptBtn = el('button', { type: 'button', className: 'button button-small', text: 'Accept offer' });
+
+  function tick() {
+    const remaining = expiresMs - Date.now();
+    if (remaining <= 0) {
+      countdown.textContent = 'Expired';
+      acceptBtn.disabled = true;
+      return;
+    }
+    const totalSeconds = Math.ceil(remaining / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    countdown.textContent = `Offer expires in ${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+  tick();
+  const timer = window.setInterval(tick, 1000);
+
+  acceptBtn.addEventListener('click', async () => {
+    acceptBtn.disabled = true;
+    acceptBtn.textContent = 'Accepting...';
+    try {
+      const result = await acceptOffer(offer.id);
+      window.clearInterval(timer);
+      showMessage(`Offer accepted. Booking ${result.booking.reference} is pending payment.`, 'success');
+      await loadAll();
+    } catch (err) {
+      showMessage(err?.error?.message || 'Could not accept offer.', 'error');
+      acceptBtn.disabled = false;
+      acceptBtn.textContent = 'Accept offer';
+    }
+  });
+
+  return el('article', { className: 'booking-card' }, [
+    el('div', { className: 'card-top' }, [
+      el('div', {}, [
+        el('h3', { text: `Waitlist offer for tier ${offer.tierId}` }),
+        el('p', { className: 'event-meta', text: `Event: ${offer.eventId}` }),
+      ]),
+      el('span', { className: 'badge available', text: offer.status }),
+    ]),
+    el('p', { className: 'event-meta small' }, [countdown]),
+    el('div', { className: 'actions' }, [acceptBtn]),
+  ]);
+}
+
+async function loadOffers() {
+  if (!offersNode || !offersCountNode) return;
+  offersCountNode.textContent = 'Loading offers...';
+  renderLoadingState(offersNode, 'Loading offers...');
+  try {
+    const data = await listMyOffers();
+    const offers = data.offers || [];
+    clear(offersNode);
+    if (offers.length === 0) {
+      offersCountNode.textContent = 'No active offers.';
+      offersNode.append(el('p', { className: 'muted', text: 'When a seat opens up, your offer appears here.' }));
+      return;
+    }
+    offersCountNode.textContent = `${offers.length} active offer${offers.length === 1 ? '' : 's'}.`;
+    for (const offer of offers) offersNode.append(offerCard(offer));
+  } catch (err) {
+    offersCountNode.textContent = 'Could not load offers.';
+    renderErrorState(offersNode, err?.error?.message || 'Failed to load offers.');
+  }
 }
 
 async function loadBookings() {
@@ -99,6 +209,8 @@ async function loadBookings() {
         el('span', { text: ' to view your tickets.' }),
       ]),
     );
+    if (offersCountNode) offersCountNode.textContent = 'Sign in required.';
+    if (offersNode) { clear(offersNode); }
     return;
   }
 
@@ -119,12 +231,11 @@ async function loadBookings() {
           el('span', { text: ' to book tickets.' }),
         ]),
       );
-      return;
-    }
-
-    countNode.textContent = `${bookings.length} booking${bookings.length === 1 ? '' : 's'}.`;
-    for (const booking of bookings) {
-      listNode.append(bookingCard(booking));
+    } else {
+      countNode.textContent = `${bookings.length} booking${bookings.length === 1 ? '' : 's'}.`;
+      for (const booking of bookings) {
+        listNode.append(bookingCard(booking));
+      }
     }
   } catch (err) {
     countNode.textContent = 'Could not load bookings.';
@@ -132,4 +243,9 @@ async function loadBookings() {
   }
 }
 
-await loadBookings();
+async function loadAll() {
+  await loadBookings();
+  await loadOffers();
+}
+
+await loadAll();
