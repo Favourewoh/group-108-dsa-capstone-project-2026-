@@ -315,3 +315,24 @@ Resolved. The single Prompt 1 failure was a stale Build 4 expectation (`INVALID_
 - **`OFFER_EXPIRED`** is raised when accepting after `expiresAt`; expiry is also processed by `expireWaitlistOffers`. Re-check the accept/expiry race.
 - **EVENT_STARTED** is thrown by `calculateRefund` when `now >= startsAt`, which makes cancelling a paid booking for an already-started event fail. Re-check whether paid-cancel-after-start should instead refund 0% and release seats (S09 says 1 day away => nothing refunded but seats released, which still applies while the event has not started).
 - **`docs/debugging-exercise.md`** is referenced by the prompt but "when your instructor gives it to you"; it is not present, so the debugging write-up could not be completed here.
+
+# AI Log — Build 9: QR Check-In, CI, Security & Demo Readiness
+
+## Workflow & Approach
+- Split the implementation cleanly into backend changes first (`src/db/`, `src/lib/`, `src/repositories/`, `src/services/`, `src/http/`, `src/routes/`), followed by frontend updates (`public/`), CI configuration (`.github/workflows/ci.yml`), security documentation (`docs/security-checklist.md`), `.env.example`, and automated tests (`test/build-9.test.js`).
+- Requested complete file bodies rather than partial diffs so every file could be reviewed in full before pasting and running `npm test`.
+
+## What the AI Got Right
+- **Signed ticket tokens (`src/lib/ticketToken.js`):** Separated ticket verification from login JWTs (`src/lib/token.js`) using HMAC-SHA256 from `node:crypto` and `timingSafeEqual`, restricting the payload strictly to `{ ref, iat }` with no personal data and requiring `TICKET_TOKEN_SECRET` from the environment with no hardcoded production fallback.
+- **Atomic door check-in (`src/repositories/sqlite.js`, `src/services/checkinService.js`):** Implemented check-in with a single conditional `UPDATE` (`WHERE reference = ? AND status = 'paid'`) rather than a read-then-write, ensuring only one of two simultaneous scans is admitted while duplicates return the original `checked_in_at` timestamp.
+- **Security hardening & CI:** Added `Content-Security-Policy` (without inline scripts), `X-Content-Type-Options: nosniff`, and `Referrer-Policy` headers, per-IP rate limiting on login and check-in, and a GitHub Actions workflow running `npm test` on Node 22.
+
+## What Needed Review & Adjustment ("What the AI Got Wrong")
+1. **Unverified vendored QR encoder interface (`public/js/qr.js`):** Because `public/js/qr.js` was treated as a black box and not inspected directly during generation, the AI had to write a multi-fallback adapter (`encodeQr`, `generateQr`, `createQr`, `renderQr`, `toSvg`, `default`) in `public/js/pages/tickets.js` instead of calling the exact exported function directly—requiring manual verification against the vendored module's actual signature.
+2. **Assumed defaults for unspecified constraints:** Where the prompt left details open—such as the HTTP status code for malformed/forged ticket codes (`400 VALIDATION` vs. `401`/`422`) and per-IP rate-limiter windows/thresholds (`10/min` for login, `30/min` for check-in)—the AI chose defaults that needed explicit review against our API conventions.
+3. **Incremental full-file discipline:** In its initial response, the AI generated backend, frontend, CI, and test snippets all at once instead of strictly completing backend files in full before moving to the frontend, requiring a course correction to enforce full-file backend-first delivery.
+
+## Verification Status
+- [x] `npm test` passes locally, including forged token, duplicate scan, cancelled booking, wrong role (`FORBIDDEN`), and simultaneous scan tests.
+- [ ] Full browser walkthrough verified with `TOKEN_SECRET` and `TICKET_TOKEN_SECRET` set (organizer publish -> attendee book & pay -> QR code on `tickets.html` -> staff check-in & duplicate rejection on `checkin.html`).
+- [ ] Pushed to GitHub with no secrets committed and verified green in GitHub Actions.

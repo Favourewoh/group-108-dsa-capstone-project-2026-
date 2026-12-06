@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Staff check-in — Event Ticketing</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <div class="page">
+      <header class="site-header">
+        <div>
+          <p class="eyebrow">Event Ticketing</p>
+          <h1>Door check-in</h1>
+          <p class="lede">Scan or paste a signed ticket code to verify and admit attendees.</p>
+        </div>
+        <nav id="site-nav" aria-label="Primary"></nav>
+      </header>
+
+      <main class="panel">
+        <div class="section-head">
+          <h2 id="checkin-heading">Verify ticket code</h2>
+          <p>Staff accounts only. Rejects forged, cancelled, refunded, or duplicate codes.</p>
+        </div>
+        <form id="checkin-form" class="stack-form">
+          <div class="field">
+            <label for="ticket-code">Ticket code / QR payload</label>
+            <input
+              id="ticket-code"
+              name="code"
+              type="text"
+              placeholder="Paste scanned ticket token"
+              required
+            >
+          </div>
+          <div class="field">
+            <label for="checkin-event-id">Event ID (optional filter)</label>
+            <input
+              id="checkin-event-id"
+              name="eventId"
+              type="text"
+              placeholder="evt_..."
+            >
+          </div>
+          <div class="actions">
+            <button id="checkin-submit" type="submit" class="button">Check in ticket</button>
+          </div>
+        </form>
+        <div id="checkin-result" class="message" role="status" aria-live="polite"></div>
+      </main>
+    </div>
+    <script type="module" src="/js/pages/checkin.js"></script>
+  </body>
+</html>

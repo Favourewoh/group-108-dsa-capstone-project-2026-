@@ -71,6 +71,7 @@ function mapBookingRow(row) {
   if (row.expired_at) booking.expiredAt = row.expired_at;
   if (row.refunded_at) booking.refundedAt = row.refunded_at;
   if (row.refund_cents !== null && row.refund_cents !== undefined) booking.refundCents = row.refund_cents;
+  if (row.checked_in_at) booking.checkedInAt = row.checked_in_at;
   return booking;
 }
 
@@ -241,8 +242,8 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
         `INSERT INTO bookings (
           id, reference, event_id, tier_id, user_id, attendee_name,
           quantity, unit_price_cents, total_cents, status,
-          payment_id, paid_at, cancelled_at, expired_at, refunded_at, refund_cents, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          payment_id, paid_at, cancelled_at, expired_at, refunded_at, refund_cents, checked_in_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         booking.id,
         booking.reference,
@@ -260,6 +261,7 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
         booking.expiredAt ?? null,
         booking.refundedAt ?? null,
         booking.refundCents ?? null,
+        booking.checkedInAt ?? null,
         booking.createdAt ?? new Date().toISOString()
       );
       return this.getBookingByReference(booking.reference);
@@ -271,7 +273,7 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
       const totalCents = booking.totalCents ?? booking.amountCents ?? booking.unitPriceCents * booking.quantity;
       db.prepare(
         `UPDATE bookings
-         SET status = ?, payment_id = ?, paid_at = ?, cancelled_at = ?, expired_at = ?, refunded_at = ?, refund_cents = ?, quantity = ?, total_cents = ?
+         SET status = ?, payment_id = ?, paid_at = ?, cancelled_at = ?, expired_at = ?, refunded_at = ?, refund_cents = ?, checked_in_at = ?, quantity = ?, total_cents = ?
          WHERE id = ?`
       ).run(
         booking.status,
@@ -281,6 +283,7 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
         booking.expiredAt ?? null,
         booking.refundedAt ?? null,
         booking.refundCents ?? null,
+        booking.checkedInAt ?? null,
         booking.quantity,
         totalCents,
         booking.id
@@ -311,7 +314,7 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
       const totalCents = updates.totalCents ?? updates.amountCents ?? existing.total_cents;
       const result = db.prepare(
         `UPDATE bookings
-         SET status = ?, payment_id = ?, paid_at = ?, cancelled_at = ?, expired_at = ?, refunded_at = ?, refund_cents = ?, quantity = ?, total_cents = ?
+         SET status = ?, payment_id = ?, paid_at = ?, cancelled_at = ?, expired_at = ?, refunded_at = ?, refund_cents = ?, checked_in_at = ?, quantity = ?, total_cents = ?
          WHERE id = ? AND status = ?`
       ).run(
         updates.status,
@@ -321,6 +324,7 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
         updates.expiredAt ?? existing.expired_at,
         updates.refundedAt ?? existing.refunded_at,
         updates.refundCents ?? existing.refund_cents,
+        updates.checkedInAt ?? existing.checked_in_at,
         updates.quantity ?? existing.quantity,
         totalCents,
         bookingId,
@@ -328,6 +332,36 @@ export function createSqliteRepository({ db = openDatabase() } = {}) {
       );
       if (result.changes === 0) return null;
       return this.getBookingByReference(existing.reference);
+    },
+
+    async checkInBookingAtomic(reference, checkedInAt) {
+      const cleanRef = String(reference || '').trim().toUpperCase();
+      const existingRow = db.prepare('SELECT * FROM bookings WHERE reference = ?').get(cleanRef);
+      if (!existingRow) {
+        return { outcome: 'not_found', booking: null };
+      }
+
+      const updateResult = db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'checked_in', checked_in_at = ?
+           WHERE reference = ? AND status = 'paid'`
+        )
+        .run(checkedInAt, cleanRef);
+
+      const latestBooking = mapBookingRow(
+        db.prepare('SELECT * FROM bookings WHERE reference = ?').get(cleanRef)
+      );
+
+      if (updateResult.changes === 1) {
+        return { outcome: 'admitted', booking: latestBooking };
+      }
+
+      if (latestBooking.status === 'checked_in') {
+        return { outcome: 'duplicate', booking: latestBooking };
+      }
+
+      return { outcome: 'rejected_state', booking: latestBooking };
     },
 
     async createWaitlistEntry(entry) {

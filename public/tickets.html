@@ -12,7 +12,7 @@
         <div>
           <p class="eyebrow">Event Ticketing</p>
           <h1>My tickets</h1>
-          <p class="lede">View your bookings, pay pending holds, or cancel unpaid bookings.</p>
+          <p class="lede">View your bookings, pay pending holds, show ticket QR codes, or cancel bookings.</p>
         </div>
         <nav id="site-nav" aria-label="Primary"></nav>
       </header>
@@ -25,6 +25,14 @@
             <p id="bookings-count" class="muted">Loading your bookings...</p>
           </div>
           <div id="bookings-list" class="stack-list" aria-live="polite"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="offers-heading">
+          <div class="section-head">
+            <h2 id="offers-heading">Waitlist offers</h2>
+            <p id="offers-count" class="muted">Loading offers...</p>
+          </div>
+          <div id="offers-list" class="stack-list" aria-live="polite"></div>
         </section>
       </main>
     </div>

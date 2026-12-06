@@ -1,4 +1,13 @@
-import { cancelBooking, getRefundQuote, listMyBookings, listMyOffers, acceptOffer, pay } from '../api.js';
+import {
+  cancelBooking,
+  getRefundQuote,
+  getTicketToken,
+  listMyBookings,
+  listMyOffers,
+  acceptOffer,
+  pay,
+} from '../api.js';
+import * as qrModule from '../qr.js';
 import { getToken } from '../session.js';
 import {
   clear,
@@ -24,10 +33,50 @@ function showMessage(text, type = 'info') {
   messageNode.textContent = text;
 }
 
+function invokeQrEncoder(payload) {
+  const fn =
+    qrModule.encodeQr ||
+    qrModule.generateQr ||
+    qrModule.createQr ||
+    qrModule.renderQr ||
+    qrModule.toSvg ||
+    qrModule.default;
+
+  if (typeof fn === 'function') {
+    return fn(payload);
+  }
+  if (fn && typeof fn.encode === 'function') {
+    return fn.encode(payload);
+  }
+  if (fn && typeof fn.generate === 'function') {
+    return fn.generate(payload);
+  }
+  return null;
+}
+
+function renderQrBlock(targetNode, ticketToken) {
+  clear(targetNode);
+  const encoded = invokeQrEncoder(ticketToken);
+
+  if (encoded && typeof encoded === 'object' && encoded.nodeType) {
+    targetNode.append(encoded);
+  } else if (typeof encoded === 'string' && encoded.trim() !== '') {
+    targetNode.append(el('pre', { className: 'qr-output small', text: encoded }));
+  } else {
+    targetNode.append(el('p', { className: 'muted small', text: 'QR code ready:' }));
+  }
+
+  targetNode.append(
+    el('p', { className: 'event-meta small', text: 'Ticket code (paste or scan at door):' }),
+    el('code', { className: 'ticket-token-code', text: ticketToken }),
+  );
+}
+
 function bookingCard(booking) {
   const amount = booking.amountCents ?? booking.totalCents ?? 0;
   const actions = [];
   const refundInfo = el('p', { className: 'event-meta small muted', text: '' });
+  const qrBox = el('div', { className: 'qr-box' });
 
   async function loadQuote() {
     if (booking.status !== 'paid') return;
@@ -36,6 +85,25 @@ function bookingCard(booking) {
       refundInfo.textContent = `If you cancel now: refund ${formatCents(quote.refundCents || 0)} (${Math.round((quote.rate || 0) * 100)}%).`;
     } catch {
       refundInfo.textContent = 'If you cancel now: refund amount unavailable.';
+    }
+  }
+
+  async function loadQr() {
+    if (booking.status !== 'paid' && booking.status !== 'checked_in') return;
+    qrBox.append(el('p', { className: 'muted small', text: 'Loading ticket QR code...' }));
+    try {
+      const data = await getTicketToken(booking.reference);
+      if (data?.ticketToken) {
+        renderQrBlock(qrBox, data.ticketToken);
+      }
+    } catch (err) {
+      clear(qrBox);
+      qrBox.append(
+        el('p', {
+          className: 'muted small',
+          text: err?.error?.message || 'Could not load ticket QR code.',
+        }),
+      );
     }
   }
 
@@ -92,7 +160,10 @@ function bookingCard(booking) {
         try {
           const updated = await cancelBooking(booking.reference);
           const refund = formatCents(updated.refundCents ?? 0);
-          showMessage(`Booking ${booking.reference} cancelled. Refund: ${refund}.`, updated.refundCents > 0 ? 'success' : 'info');
+          showMessage(
+            `Booking ${booking.reference} cancelled. Refund: ${refund}.`,
+            updated.refundCents > 0 ? 'success' : 'info',
+          );
           await loadAll();
         } catch (err) {
           showMessage(err?.error?.message || 'Could not cancel booking.', 'error');
@@ -103,7 +174,15 @@ function bookingCard(booking) {
     });
     actions.push(cancelBtn);
     void loadQuote();
+    void loadQr();
   }
+
+  if (booking.status === 'checked_in') {
+    void loadQr();
+  }
+
+  const badgeClass =
+    booking.status === 'paid' || booking.status === 'checked_in' ? 'available' : 'soldout';
 
   return el('article', { className: 'booking-card' }, [
     el('div', { className: 'card-top' }, [
@@ -115,15 +194,19 @@ function bookingCard(booking) {
         }),
       ]),
       el('span', {
-        className: `badge ${booking.status === 'paid' ? 'available' : booking.status === 'refunded' ? 'soldout' : 'soldout'}`,
+        className: `badge ${badgeClass}`,
         text: booking.status,
       }),
     ]),
     el('p', { className: 'price-line', text: `Total: ${formatCents(amount)}` }),
+    booking.checkedInAt
+      ? el('p', { className: 'event-meta small', text: `Checked in: ${formatDate(booking.checkedInAt)}` })
+      : null,
     booking.refundCents !== undefined && booking.refundCents !== null
       ? el('p', { className: 'event-meta small', text: `Refund: ${formatCents(booking.refundCents)}` })
       : null,
     booking.status === 'paid' ? refundInfo : null,
+    booking.status === 'paid' || booking.status === 'checked_in' ? qrBox : null,
     el('p', { className: 'event-meta small', text: `Tier ID: ${booking.tierId}` }),
     actions.length > 0 ? el('div', { className: 'actions' }, actions) : null,
   ]);
@@ -210,7 +293,9 @@ async function loadBookings() {
       ]),
     );
     if (offersCountNode) offersCountNode.textContent = 'Sign in required.';
-    if (offersNode) { clear(offersNode); }
+    if (offersNode) {
+      clear(offersNode);
+    }
     return;
   }
 

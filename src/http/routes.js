@@ -3,7 +3,9 @@ import { createSqliteRepository } from '../repositories/sqlite.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
 import { createAuthService } from '../services/authService.js';
+import { createCheckinService } from '../services/checkinService.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
+import { createRateLimiter, getClientIp } from '../lib/rateLimit.js';
 import { createGuards } from './guards.js';
 import { createRouter } from './router.js';
 import { systemClock } from '../lib/clock.js';
@@ -45,14 +47,18 @@ export function createApiRouter({
   clock = systemClock,
   holdMs = 10 * 60 * 1000,
   offerHoldMs = 15 * 60 * 1000,
+  ticketSecret,
+  checkinRateLimiter = createRateLimiter({ windowMs: 60_000, maxAttempts: 30 }),
 } = {}) {
   const eventService = createEventService({ repository });
   const seatService = createSeatService({ repository, clock, offerHoldMs });
   const waitlistService = createWaitlistService({ repository, clock, offerHoldMs });
   const bookingService = createBookingService({ repository, paymentGateway, clock, seatService });
+  const checkinService = createCheckinService({ repository, clock, ticketSecret });
   const maintenance = createMaintenanceJobs({ repository, clock, holdMs, seatService });
   const router = createRouter();
   const requireOrganizer = guards.requireRole('organizer');
+  const requireStaff = guards.requireRole('staff');
 
   router.post('/api/events', async ({ req, body }) => {
     const user = await requireOrganizer(req);
@@ -115,6 +121,14 @@ export function createApiRouter({
     return { status: 200, body: booking };
   });
 
+  router.get('/api/bookings/:reference/ticket', async ({ req, params }) => {
+    const user = await guards.requireUser(req);
+    const booking = await bookingService.getBooking(params.reference);
+    await guards.requireBookingOwner(booking, user);
+    const ticket = await checkinService.issueTicketToken(params.reference, { userId: user.id });
+    return { status: 200, body: ticket };
+  });
+
   router.post('/api/bookings/:reference/pay', async ({ req, body, params }) => {
     const user = await guards.requireUser(req);
     const booking = await bookingService.getBooking(params.reference);
@@ -140,6 +154,20 @@ export function createApiRouter({
       userId: user.id,
     });
     return { status: 200, body: cancelled };
+  });
+
+  router.post('/api/checkin', async ({ req, body }) => {
+    checkinRateLimiter.consume(getClientIp(req));
+    const staff = await requireStaff(req);
+    const result = await checkinService.checkin(
+      {
+        token: body?.token,
+        code: body?.code,
+        eventId: body?.eventId,
+      },
+      staff,
+    );
+    return { status: 200, body: result };
   });
 
   router.post('/api/waitlist', async ({ req, body }) => {
