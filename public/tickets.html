@@ -7,35 +7,45 @@
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <div class="page">
-      <header class="site-header">
-        <div>
-          <p class="eyebrow">Event Ticketing</p>
-          <h1>My tickets</h1>
-          <p class="lede">View your bookings, pay pending holds, show ticket QR codes, or cancel bookings.</p>
-        </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Event Ticketing home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Event Ticketing</span>
+        </a>
         <nav id="site-nav" aria-label="Primary"></nav>
-      </header>
+      </div>
+    </header>
 
-      <main>
-        <div id="tickets-message" class="message" role="status" aria-live="polite"></div>
-        <section class="panel" aria-labelledby="bookings-heading">
-          <div class="section-head">
-            <h2 id="bookings-heading">Your bookings</h2>
-            <p id="bookings-count" class="muted">Loading your bookings...</p>
-          </div>
-          <div id="bookings-list" class="stack-list" aria-live="polite"></div>
-        </section>
+    <div class="container">
+      <div class="page-head">
+        <p class="eyebrow">Your wallet</p>
+        <h1>My tickets</h1>
+        <p class="lede">View your bookings, pay pending holds, show ticket QR codes, or cancel bookings.</p>
+      </div>
+    </div>
 
-        <section class="panel" aria-labelledby="offers-heading">
-          <div class="section-head">
+    <main id="main" class="container page-main">
+      <div id="tickets-message" class="message" role="status" aria-live="polite"></div>
+      <div class="section-stack">
+        <section aria-labelledby="offers-heading">
+          <div class="section-heading">
             <h2 id="offers-heading">Waitlist offers</h2>
             <p id="offers-count" class="muted">Loading offers...</p>
           </div>
-          <div id="offers-list" class="stack-list" aria-live="polite"></div>
+          <div id="offers-list" class="pass-grid" aria-live="polite"></div>
         </section>
-      </main>
-    </div>
+
+        <section aria-labelledby="bookings-heading">
+          <div class="section-heading">
+            <h2 id="bookings-heading">Your bookings</h2>
+            <p id="bookings-count" class="muted">Loading your bookings...</p>
+          </div>
+          <div id="bookings-list" class="pass-grid" aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
     <script type="module" src="/js/pages/tickets.js"></script>
   </body>
 </html>

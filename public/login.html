@@ -7,17 +7,27 @@
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <div class="page">
-      <header class="site-header">
-        <div>
-          <p class="eyebrow">Event Ticketing</p>
-          <h1>Account access</h1>
-          <p class="lede">Log in to manage your tickets or events, or sign up for a new account.</p>
-        </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Event Ticketing home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Event Ticketing</span>
+        </a>
         <nav id="site-nav" aria-label="Primary"></nav>
-      </header>
+      </div>
+    </header>
 
-      <main class="auth-grid">
+    <div class="container">
+      <div class="page-head">
+        <p class="eyebrow">Your account</p>
+        <h1>Account access</h1>
+        <p class="lede">Log in to manage your tickets or events, or sign up for a new account.</p>
+      </div>
+    </div>
+
+    <main id="main" class="container page-main">
+      <div class="auth-grid">
         <section class="panel" aria-labelledby="login-heading">
           <div class="section-head">
             <h2 id="login-heading">Log in</h2>
@@ -26,7 +36,7 @@
           <form id="login-form" class="stack-form" autocomplete="on">
             <div class="field">
               <label for="login-email">Email</label>
-              <input id="login-email" name="email" type="email" autocomplete="email" required>
+              <input id="login-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
             </div>
             <div class="field">
               <label for="login-password">Password</label>
@@ -40,7 +50,7 @@
               >
             </div>
             <div class="actions">
-              <button id="login-submit" type="submit" class="button">Log in</button>
+              <button id="login-submit" type="submit" class="button button-block">Log in</button>
             </div>
           </form>
         </section>
@@ -53,7 +63,7 @@
           <form id="signup-form" class="stack-form" autocomplete="off">
             <div class="field">
               <label for="signup-email">Email</label>
-              <input id="signup-email" name="email" type="email" required>
+              <input id="signup-email" name="email" type="email" placeholder="you@example.com" required>
             </div>
             <div class="field">
               <label for="signup-password">Password (at least 8 characters)</label>
@@ -72,16 +82,17 @@
                 <option value="organizer">Organizer</option>
                 <option value="staff">Staff</option>
               </select>
+              <p class="field-hint">Attendees book tickets, organizers publish events, staff check people in at the door.</p>
             </div>
             <div class="actions">
-              <button id="signup-submit" type="submit" class="button">Create account</button>
+              <button id="signup-submit" type="submit" class="button button-block">Create account</button>
             </div>
           </form>
         </section>
-      </main>
+      </div>
 
-      <div id="auth-message" class="message" role="status" aria-live="polite"></div>
-    </div>
+      <div id="auth-message" class="message auth-note" role="status" aria-live="polite"></div>
+    </main>
     <script type="module" src="/js/pages/login.js"></script>
   </body>
 </html>

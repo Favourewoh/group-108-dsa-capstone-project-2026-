@@ -3,30 +3,33 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Event Ticketing</title>
+    <title>Event Ticketing — Find your next event</title>
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <div class="page">
-      <header class="site-header">
-        <div>
-          <p class="eyebrow">Event Ticketing</p>
-          <h1>Find your next event</h1>
-          <p class="lede">Browse published events, compare prices, and book tickets.</p>
-        </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Event Ticketing home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Event Ticketing</span>
+        </a>
         <nav id="site-nav" aria-label="Primary"></nav>
-      </header>
+      </div>
+    </header>
 
-      <main>
-        <section class="panel" aria-labelledby="filters-heading">
-          <div class="section-head">
-            <h2 id="filters-heading">Search events</h2>
-            <p>Filter live published events by keyword, city, price, or sort order.</p>
-          </div>
+    <section class="hero">
+      <div class="container">
+        <p class="eyebrow">Live events</p>
+        <h1>Find your next event</h1>
+        <p class="lede">Browse published events, compare prices, and book tickets in seconds.</p>
+
+        <section class="search-card" aria-labelledby="filters-heading">
+          <h2 id="filters-heading" class="visually-hidden">Search events</h2>
           <form id="filters-form" class="filters" autocomplete="off">
             <div class="field">
               <label for="q">Search by title or venue</label>
-              <input id="q" name="q" type="search" placeholder="e.g. Lagos">
+              <input id="q" name="q" type="search" placeholder="e.g. Lagos, Showcase, Civic Hub">
             </div>
             <div class="field">
               <label for="city">City</label>
@@ -53,23 +56,25 @@
               </select>
             </div>
             <div class="actions">
-              <button type="submit" class="button">Apply filters</button>
               <button type="button" id="reset-filters" class="button button-secondary">Reset</button>
+              <button type="submit" class="button">Apply filters</button>
             </div>
           </form>
         </section>
+      </div>
+    </section>
 
-        <section aria-labelledby="results-heading">
-          <div class="section-head row">
-            <div>
-              <h2 id="results-heading">Published events</h2>
-              <p id="results-summary" class="muted" aria-live="polite">Loading events...</p>
-            </div>
+    <main id="main" class="container page-main">
+      <section aria-labelledby="results-heading">
+        <div class="section-head row results-head">
+          <div>
+            <h2 id="results-heading">Published events</h2>
+            <p id="results-summary" class="muted" aria-live="polite">Loading events...</p>
           </div>
-          <div id="events-list" class="events-grid" aria-live="polite"></div>
-        </section>
-      </main>
-    </div>
+        </div>
+        <div id="events-list" class="events-grid" aria-live="polite"></div>
+      </section>
+    </main>
     <script type="module" src="/js/pages/home.js"></script>
   </body>
 </html>

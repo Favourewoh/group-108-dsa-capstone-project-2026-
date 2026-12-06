@@ -12,11 +12,14 @@ import { getToken } from '../session.js';
 import {
   clear,
   el,
+  emptyState,
   formatCents,
+  formatClock,
   formatDate,
   renderErrorState,
   renderLoadingState,
   renderNav,
+  statusBadge,
 } from '../ui.js';
 
 const navNode = document.getElementById('site-nav');
@@ -28,10 +31,26 @@ const offersCountNode = document.getElementById('offers-count');
 
 renderNav(navNode, { active: 'tickets' });
 
+// Live countdown timers are tracked so a reload of the lists never leaks intervals.
+let timers = [];
+
+function trackTimer(callback) {
+  const id = window.setInterval(callback, 1000);
+  timers.push(id);
+  return id;
+}
+
+function clearTimers() {
+  for (const id of timers) window.clearInterval(id);
+  timers = [];
+}
+
 function showMessage(text, type = 'info') {
   messageNode.className = `message ${type}`.trim();
   messageNode.textContent = text;
 }
+
+/* ------------------------------- QR rendering ------------------------------ */
 
 function invokeQrEncoder(payload) {
   const fn =
@@ -56,45 +75,109 @@ function invokeQrEncoder(payload) {
 
 function renderQrBlock(targetNode, ticketToken) {
   clear(targetNode);
-  const encoded = invokeQrEncoder(ticketToken);
 
-  if (encoded && typeof encoded === 'object' && encoded.nodeType) {
-    targetNode.append(encoded);
-  } else if (typeof encoded === 'string' && encoded.trim() !== '') {
-    targetNode.append(el('pre', { className: 'qr-output small', text: encoded }));
-  } else {
-    targetNode.append(el('p', { className: 'muted small', text: 'QR code ready:' }));
+  // PRIVACY: the QR encodes only the signed ticketToken, never personal data.
+  let encoded = null;
+  try {
+    encoded = invokeQrEncoder(ticketToken);
+  } catch {
+    encoded = null;
   }
 
+  const frame = el('div', { className: 'qr-frame' });
+  if (encoded && typeof encoded === 'object' && encoded.nodeType) {
+    frame.append(encoded);
+  } else if (typeof encoded === 'string' && encoded.trim() !== '') {
+    frame.append(el('pre', { className: 'qr-output small', text: encoded }));
+  } else {
+    frame.append(el('p', { className: 'muted small', text: 'QR code unavailable. Use the ticket code below.' }));
+  }
+
+  const copyBtn = el('button', {
+    type: 'button',
+    className: 'button button-secondary button-small',
+    text: 'Copy ticket code',
+    onClick: async () => {
+      try {
+        await navigator.clipboard.writeText(ticketToken);
+        copyBtn.textContent = 'Copied';
+      } catch {
+        copyBtn.textContent = 'Copy not available';
+      }
+      window.setTimeout(() => {
+        copyBtn.textContent = 'Copy ticket code';
+      }, 1800);
+    },
+  });
+
   targetNode.append(
-    el('p', { className: 'event-meta small', text: 'Ticket code (paste or scan at door):' }),
-    el('code', { className: 'ticket-token-code', text: ticketToken }),
+    frame,
+    el('p', { className: 'qr-hint', text: 'Turn your screen brightness up and hold it steady at the door.' }),
+    el('details', { className: 'token-details' }, [
+      el('summary', { text: 'Show ticket code' }),
+      el('code', { className: 'ticket-token-code', text: ticketToken }),
+      copyBtn,
+    ]),
   );
+}
+
+/* ------------------------------- Booking pass ------------------------------ */
+
+function detail(label, value, extraClass = '') {
+  return el('div', {}, [
+    el('dt', { text: label }),
+    el('dd', { className: extraClass, text: String(value) }),
+  ]);
 }
 
 function bookingCard(booking) {
   const amount = booking.amountCents ?? booking.totalCents ?? 0;
   const actions = [];
-  const refundInfo = el('p', { className: 'event-meta small muted', text: '' });
-  const qrBox = el('div', { className: 'qr-box' });
+  const isPaid = booking.status === 'paid';
+  const isCheckedIn = booking.status === 'checked_in';
+  const title = booking.eventTitle || booking.event?.title || booking.title || 'Ticket booking';
+
+  const refundBody = el('p', { className: 'muted small', text: 'Checking refund...' });
+  const refundBox = el('div', { className: 'refund-box' }, [
+    el('p', { className: 'refund-title', text: 'If you cancel now' }),
+    refundBody,
+  ]);
+  const qrBox = el('div', { className: `qr-box${isCheckedIn ? ' is-used' : ''}` });
 
   async function loadQuote() {
-    if (booking.status !== 'paid') return;
+    if (!isPaid) return;
     try {
       const quote = await getRefundQuote(booking.reference);
-      refundInfo.textContent = `If you cancel now: refund ${formatCents(quote.refundCents || 0)} (${Math.round((quote.rate || 0) * 100)}%).`;
+      const refundCents = Number(quote.refundCents) || 0;
+      const kept = Math.max(0, Number(amount) - refundCents);
+      const rate = Math.round((quote.rate || 0) * 100);
+      clear(refundBody);
+      refundBody.replaceWith(
+        el('dl', {}, [
+          el('div', { className: 'receipt-row' }, [
+            el('dt', { text: `Refund (${rate}%)` }),
+            el('dd', { text: formatCents(refundCents) }),
+          ]),
+          el('div', { className: 'receipt-row' }, [
+            el('dt', { text: 'Not refunded' }),
+            el('dd', { text: formatCents(kept) }),
+          ]),
+        ]),
+      );
     } catch {
-      refundInfo.textContent = 'If you cancel now: refund amount unavailable.';
+      refundBody.textContent = 'Refund amount unavailable right now.';
     }
   }
 
   async function loadQr() {
-    if (booking.status !== 'paid' && booking.status !== 'checked_in') return;
+    if (!isPaid && !isCheckedIn) return;
     qrBox.append(el('p', { className: 'muted small', text: 'Loading ticket QR code...' }));
     try {
       const data = await getTicketToken(booking.reference);
       if (data?.ticketToken) {
         renderQrBlock(qrBox, data.ticketToken);
+      } else {
+        clear(qrBox);
       }
     } catch (err) {
       clear(qrBox);
@@ -106,6 +189,8 @@ function bookingCard(booking) {
       );
     }
   }
+
+  let holdNode = null;
 
   if (booking.status === 'pending') {
     const payBtn = el('button', {
@@ -147,9 +232,30 @@ function bookingCard(booking) {
     });
 
     actions.push(payBtn, cancelBtn);
+
+    if (booking.holdExpiresAt) {
+      const expiresMs = Date.parse(booking.holdExpiresAt);
+      holdNode = el('p', { className: 'pass-hold', role: 'timer' });
+      const tick = () => {
+        const remaining = expiresMs - Date.now();
+        if (remaining <= 0) {
+          holdNode.textContent = 'Seat hold expired. Cancel this booking and book again.';
+          holdNode.classList.add('is-expired');
+          payBtn.disabled = true;
+          return false;
+        }
+        holdNode.textContent = `Seats held for you \u00B7 ${formatClock(remaining)} left to pay`;
+        return true;
+      };
+      if (Number.isFinite(expiresMs) && tick()) {
+        const id = trackTimer(() => {
+          if (!tick()) window.clearInterval(id);
+        });
+      }
+    }
   }
 
-  if (booking.status === 'paid') {
+  if (isPaid) {
     const cancelBtn = el('button', {
       type: 'button',
       className: 'button button-secondary button-small',
@@ -177,67 +283,71 @@ function bookingCard(booking) {
     void loadQr();
   }
 
-  if (booking.status === 'checked_in') {
+  if (isCheckedIn) {
     void loadQr();
   }
 
-  const badgeClass =
-    booking.status === 'paid' || booking.status === 'checked_in' ? 'available' : 'soldout';
+  const hasQr = isPaid || isCheckedIn;
 
-  return el('article', { className: 'booking-card' }, [
-    el('div', { className: 'card-top' }, [
+  return el('article', { className: `pass pass-${booking.status}` }, [
+    el('div', { className: 'pass-head' }, [
       el('div', {}, [
-        el('h3', { text: `Reference: ${booking.reference}` }),
-        el('p', {
-          className: 'event-meta',
-          text: `Booked ${formatDate(booking.createdAt)} • Qty: ${booking.quantity}`,
-        }),
+        el('p', { className: 'pass-kicker', text: 'Booking' }),
+        el('h3', { className: 'pass-title', text: title }),
+        el('p', { className: 'pass-ref', text: booking.reference }),
       ]),
-      el('span', {
-        className: `badge ${badgeClass}`,
-        text: booking.status,
-      }),
+      statusBadge(booking.status),
     ]),
-    el('p', { className: 'price-line', text: `Total: ${formatCents(amount)}` }),
-    booking.checkedInAt
-      ? el('p', { className: 'event-meta small', text: `Checked in: ${formatDate(booking.checkedInAt)}` })
+    el('dl', { className: 'pass-details' }, [
+      detail('Tickets', booking.quantity),
+      detail('Total', formatCents(amount)),
+      detail('Booked', formatDate(booking.createdAt), 'small'),
+      booking.checkedInAt
+        ? detail('Checked in', formatDate(booking.checkedInAt), 'small')
+        : detail('Tier', booking.tierName || booking.tierId, 'small'),
+      booking.refundCents !== undefined && booking.refundCents !== null
+        ? detail('Refund', formatCents(booking.refundCents))
+        : null,
+    ]),
+    holdNode,
+    hasQr ? el('div', { className: 'pass-tear', 'aria-hidden': 'true' }) : null,
+    hasQr
+      ? el('div', { className: 'pass-qr' }, [qrBox])
       : null,
-    booking.refundCents !== undefined && booking.refundCents !== null
-      ? el('p', { className: 'event-meta small', text: `Refund: ${formatCents(booking.refundCents)}` })
-      : null,
-    booking.status === 'paid' ? refundInfo : null,
-    booking.status === 'paid' || booking.status === 'checked_in' ? qrBox : null,
-    el('p', { className: 'event-meta small', text: `Tier ID: ${booking.tierId}` }),
-    actions.length > 0 ? el('div', { className: 'actions' }, actions) : null,
+    isPaid ? refundBox : null,
+    actions.length > 0 ? el('div', { className: 'actions' }, actions) : el('div', { className: 'pass-spacer' }),
   ]);
 }
 
+/* ------------------------------ Waitlist offers ----------------------------- */
+
 function offerCard(offer) {
   const expiresMs = Date.parse(offer.expiresAt);
-  const countdown = el('span', { className: 'countdown', text: '' });
-  const acceptBtn = el('button', { type: 'button', className: 'button button-small', text: 'Accept offer' });
+  const countdown = el('span', { className: 'offer-timer', role: 'timer', text: '' });
+  const acceptBtn = el('button', { type: 'button', className: 'button', text: 'Accept offer' });
 
   function tick() {
     const remaining = expiresMs - Date.now();
-    if (remaining <= 0) {
-      countdown.textContent = 'Expired';
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      countdown.textContent = 'Offer expired';
+      countdown.classList.add('is-expired');
       acceptBtn.disabled = true;
-      return;
+      return false;
     }
-    const totalSeconds = Math.ceil(remaining / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    countdown.textContent = `Offer expires in ${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    countdown.textContent = `Offer expires in ${formatClock(remaining)}`;
+    return true;
   }
-  tick();
-  const timer = window.setInterval(tick, 1000);
+  if (tick()) {
+    const id = trackTimer(() => {
+      if (!tick()) window.clearInterval(id);
+    });
+  }
 
   acceptBtn.addEventListener('click', async () => {
     acceptBtn.disabled = true;
     acceptBtn.textContent = 'Accepting...';
     try {
       const result = await acceptOffer(offer.id);
-      window.clearInterval(timer);
       showMessage(`Offer accepted. Booking ${result.booking.reference} is pending payment.`, 'success');
       await loadAll();
     } catch (err) {
@@ -247,15 +357,16 @@ function offerCard(offer) {
     }
   });
 
-  return el('article', { className: 'booking-card' }, [
-    el('div', { className: 'card-top' }, [
+  return el('article', { className: 'offer-card' }, [
+    el('div', { className: 'offer-top' }, [
       el('div', {}, [
-        el('h3', { text: `Waitlist offer for tier ${offer.tierId}` }),
-        el('p', { className: 'event-meta', text: `Event: ${offer.eventId}` }),
+        el('h3', { text: 'A seat just opened up' }),
+        el('p', { className: 'event-meta small', text: `Event: ${offer.eventId}` }),
+        el('p', { className: 'event-meta small', text: `Tier: ${offer.tierId}` }),
       ]),
-      el('span', { className: 'badge available', text: offer.status }),
+      statusBadge(offer.status),
     ]),
-    el('p', { className: 'event-meta small' }, [countdown]),
+    countdown,
     el('div', { className: 'actions' }, [acceptBtn]),
   ]);
 }
@@ -270,7 +381,12 @@ async function loadOffers() {
     clear(offersNode);
     if (offers.length === 0) {
       offersCountNode.textContent = 'No active offers.';
-      offersNode.append(el('p', { className: 'muted', text: 'When a seat opens up, your offer appears here.' }));
+      offersNode.append(
+        emptyState({
+          title: 'No waitlist offers right now',
+          text: 'When a seat opens up for a sold-out tier you joined, your timed offer appears here.',
+        }),
+      );
       return;
     }
     offersCountNode.textContent = `${offers.length} active offer${offers.length === 1 ? '' : 's'}.`;
@@ -281,16 +397,20 @@ async function loadOffers() {
   }
 }
 
+/* --------------------------------- Bookings -------------------------------- */
+
 async function loadBookings() {
   if (!getToken()) {
     countNode.textContent = 'Sign in required.';
     clear(listNode);
     listNode.append(
-      el('div', { className: 'empty-state' }, [
-        el('span', { text: 'Please ' }),
-        el('a', { href: '/login.html', text: 'log in or sign up' }),
-        el('span', { text: ' to view your tickets.' }),
-      ]),
+      emptyState({
+        title: 'Log in to see your tickets',
+        text: 'Your bookings, QR codes and waitlist offers live here.',
+        actions: [
+          el('a', { className: 'button', href: '/login.html', text: 'Log in or sign up' }),
+        ],
+      }),
     );
     if (offersCountNode) offersCountNode.textContent = 'Sign in required.';
     if (offersNode) {
@@ -310,11 +430,11 @@ async function loadBookings() {
     if (bookings.length === 0) {
       countNode.textContent = '0 bookings found.';
       listNode.append(
-        el('div', { className: 'empty-state' }, [
-          el('span', { text: 'You have no bookings yet. ' }),
-          el('a', { href: '/', text: 'Browse published events' }),
-          el('span', { text: ' to book tickets.' }),
-        ]),
+        emptyState({
+          title: 'No bookings yet',
+          text: 'Find something worth going to and your ticket will show up here.',
+          actions: [el('a', { className: 'button', href: '/', text: 'Browse published events' })],
+        }),
       );
     } else {
       countNode.textContent = `${bookings.length} booking${bookings.length === 1 ? '' : 's'}.`;
@@ -329,6 +449,7 @@ async function loadBookings() {
 }
 
 async function loadAll() {
+  clearTimers();
   await loadBookings();
   await loadOffers();
 }
