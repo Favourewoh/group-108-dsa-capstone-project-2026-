@@ -145,6 +145,10 @@ export function getBooking(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}`, { auth: true });
 }
 
+export function getTicketToken(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/ticket`, { auth: true });
+}
+
 export function getRefundQuote(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}/refund-quote`, { auth: true });
 }
@@ -162,6 +166,18 @@ export function pay({ reference, cardNumber, paymentToken }) {
 export function cancelBooking(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, {
     method: 'POST',
+    auth: true,
+  });
+}
+
+export function checkinTicket({ token, code, eventId }) {
+  return request('/api/checkin', {
+    method: 'POST',
+    body: {
+      ...(token ? { token } : {}),
+      ...(code ? { code } : {}),
+      ...(eventId ? { eventId } : {}),
+    },
     auth: true,
   });
 }

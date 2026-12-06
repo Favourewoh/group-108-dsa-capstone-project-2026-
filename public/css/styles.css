@@ -30,6 +30,7 @@ code {
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
   font-size: 0.95em;
+  word-break: break-all;
 }
 
 .page {
@@ -217,6 +218,21 @@ input:focus, select:focus, button:focus, a:focus {
 }
 .badge.soldout { background: #f7e1df; color: var(--danger); }
 .badge.available { background: #e6f3ea; color: #1f6a32; }
+
+.qr-box {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fcfaf7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qr-output {
+  margin: 0;
+  line-height: 1.1;
+  overflow-x: auto;
+}
 
 .event-layout {
   display: grid;

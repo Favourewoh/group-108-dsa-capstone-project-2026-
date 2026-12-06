@@ -58,6 +58,20 @@ export function createMemoryRepository() {
       const next = { ...booking, ...updates, status: updates.status };
       bookings.set(bookingId, copy(next)); bookingsByReference.set(next.reference, copy(next)); return copy(next);
     },
+    async checkInBookingAtomic(reference, checkedInAt) {
+      const cleanRef = String(reference || '').trim().toUpperCase();
+      const booking = bookingsByReference.get(cleanRef);
+      if (!booking) return { outcome: 'not_found', booking: null };
+      if (booking.status === 'paid') {
+        const next = { ...booking, status: 'checked_in', checkedInAt };
+        bookings.set(next.id, copy(next)); bookingsByReference.set(next.reference, copy(next));
+        return { outcome: 'admitted', booking: copy(next) };
+      }
+      if (booking.status === 'checked_in') {
+        return { outcome: 'duplicate', booking: copy(booking) };
+      }
+      return { outcome: 'rejected_state', booking: copy(booking) };
+    },
 
     async createWaitlistEntry(entry) { waitlist.set(entry.id, copy(entry)); return copy(entry); },
     async getWaitlistEntry(id) { const entry = waitlist.get(id); return entry ? copy(entry) : null; },

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   expired_at TEXT,
   refunded_at TEXT,
   refund_cents INTEGER,
+  checked_in_at TEXT,
   created_at TEXT NOT NULL
 );
 

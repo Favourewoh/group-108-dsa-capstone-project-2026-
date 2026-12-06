@@ -32,11 +32,10 @@ export function openDatabase(dbPath = process.env.DATABASE_PATH || DEFAULT_DB_PA
   ensureColumn(db, 'bookings', 'expired_at', 'TEXT');
   ensureColumn(db, 'bookings', 'refunded_at', 'TEXT');
   ensureColumn(db, 'bookings', 'refund_cents', 'INTEGER');
+  ensureColumn(db, 'bookings', 'checked_in_at', 'TEXT');
   ensureColumn(db, 'events', 'starts_at', 'TEXT');
-  // Backfill starts_at for older DB rows.
   db.exec(`UPDATE events SET starts_at = date WHERE starts_at IS NULL OR trim(starts_at) = '';`);
 
-  // Ensure waitlist table/indexes exist for older DBs (schema.sql already includes them).
   db.exec(`
 CREATE TABLE IF NOT EXISTS waitlist_entries (
   id TEXT PRIMARY KEY,

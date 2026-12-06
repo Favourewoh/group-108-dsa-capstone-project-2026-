@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { createApiRouter } from './routes.js';
+import { applySecurityHeaders } from './securityHeaders.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '../../public');
@@ -22,6 +23,7 @@ const MIME_TYPES = Object.freeze({
 });
 
 function sendJson(res, statusCode, payload) {
+  applySecurityHeaders(res);
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -30,11 +32,12 @@ function sendJson(res, statusCode, payload) {
   res.end(body);
 }
 
-function sendError(res, statusCode, code, message) {
+function sendError(res, statusCode, code, message, details) {
   sendJson(res, statusCode, {
     error: {
       code,
       message,
+      ...(details !== undefined ? { details } : {}),
     },
   });
 }
@@ -107,6 +110,7 @@ async function tryServeStatic(req, res, pathname, publicDir) {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+    applySecurityHeaders(res);
     const headers = {
       'Content-Type': contentType,
       'Content-Length': stat.size,
@@ -229,10 +233,9 @@ export function createApp({
         return;
       }
       if (err instanceof DomainError) {
-        sendError(res, mapDomainErrorStatus(err.code), err.code, err.message);
+        sendError(res, mapDomainErrorStatus(err.code), err.code, err.message, err.details);
         return;
       }
-      // Never leak stack traces or internal details to clients.
       sendError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
     }
   }

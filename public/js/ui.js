@@ -84,6 +84,7 @@ export function renderNav(navContainer, { active = '' } = {}) {
     { href: '/', label: 'Events', key: 'events' },
     { href: '/tickets.html', label: 'My tickets', key: 'tickets' },
     { href: '/organizer.html', label: 'Organizer', key: 'organizer' },
+    { href: '/checkin.html', label: 'Check-in', key: 'checkin' },
   ];
 
   for (const item of links) {
