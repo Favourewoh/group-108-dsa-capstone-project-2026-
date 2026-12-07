@@ -1,9 +1,12 @@
 import { config } from './config.js';
 import { openDatabase } from './db/connection.js';
 import { createApp } from './http/app.js';
+import { createGuards } from './http/guards.js';
 import { createApiRouter } from './http/routes.js';
+import { createAuthRouter } from './routes/auth.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
 import { createMaintenanceJobs } from './jobs/maintenance.js';
+import { createAuthService } from './services/authService.js';
 import { createSeatService } from './services/seatService.js';
 import { systemClock } from './lib/clock.js';
 
@@ -13,8 +16,25 @@ export function startServer(port = config.port, host = config.host) {
   const db = openDatabase(config.databasePath);
   const repository = createSqliteRepository({ db });
   const clock = systemClock;
-  const router = createApiRouter({ repository, clock });
-  const app = createApp({ router });
+  const authService = createAuthService({
+    repository,
+    tokenSecret: config.tokenSecret ?? process.env.TOKEN_SECRET,
+  });
+  const guards = createGuards({ authService, repository });
+  const ticketSecret = config.ticketSecret ?? process.env.TICKET_TOKEN_SECRET;
+
+  const authRouter = createAuthRouter({
+    authService,
+    requireUser: guards.requireUser,
+  });
+  const router = createApiRouter({
+    repository,
+    authService,
+    guards,
+    clock,
+    ticketSecret,
+  });
+  const app = createApp({ router, routers: [authRouter] });
 
   // Build 8: run scheduled maintenance (expire unpaid holds + pass on waitlist
   // offers) on an interval. `unref` so the timer never keeps the process alive.

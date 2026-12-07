@@ -20,6 +20,8 @@ export function loadConfig(env = process.env) {
     port,
     host: env.HOST || '0.0.0.0',
     databasePath: env.DATABASE_PATH || DEFAULT_DB_PATH,
+    tokenSecret: env.TOKEN_SECRET,
+    ticketSecret: env.TICKET_TOKEN_SECRET,
   });
 }
 
