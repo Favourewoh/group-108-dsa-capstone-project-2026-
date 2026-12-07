@@ -1,5 +1,9 @@
 import { clearSession, getUser } from './session.js';
 
+/* ------------------------------------------------------------------ */
+/* DOM helpers                                                         */
+/* ------------------------------------------------------------------ */
+
 export function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
 
@@ -53,6 +57,10 @@ export function clear(node) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Formatting                                                          */
+/* ------------------------------------------------------------------ */
+
 export function formatCents(cents) {
   const amount = Number(cents);
   const safe = Number.isInteger(amount) ? amount : 0;
@@ -74,6 +82,80 @@ export function formatDate(isoString) {
   });
 }
 
+/** Pieces of a date for compact "calendar chip" UIs. */
+export function formatDateParts(isoString) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return { month: 'TBA', day: '--', weekday: '', time: '' };
+  }
+  return {
+    month: date.toLocaleString('en-NG', { month: 'short' }),
+    day: String(date.getDate()),
+    weekday: date.toLocaleString('en-NG', { weekday: 'short' }),
+    time: date.toLocaleString('en-NG', { hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
+/** Milliseconds -> "MM:SS" (never negative). */
+export function formatClock(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/** Stable 0-5 index from an id, used to pick an event cover gradient. */
+export function coverIndex(id) {
+  let hash = 0;
+  for (const ch of String(id ?? '')) {
+    hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  }
+  return hash % 6;
+}
+
+/* ------------------------------------------------------------------ */
+/* Status badges                                                       */
+/* ------------------------------------------------------------------ */
+
+const STATUS_MAP = {
+  paid: { label: 'Paid', tone: 'success' },
+  pending: { label: 'Pending payment', tone: 'warn' },
+  checked_in: { label: 'Checked in', tone: 'accent' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+  refunded: { label: 'Refunded', tone: 'neutral' },
+  expired: { label: 'Expired', tone: 'neutral' },
+  draft: { label: 'Draft', tone: 'warn' },
+  published: { label: 'Published', tone: 'success' },
+  offered: { label: 'Offer open', tone: 'accent' },
+};
+
+export function statusInfo(status) {
+  const key = String(status ?? '').toLowerCase();
+  if (STATUS_MAP[key]) return STATUS_MAP[key];
+  const readable = key.replace(/_/g, ' ');
+  return {
+    label: readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : 'Unknown',
+    tone: 'neutral',
+  };
+}
+
+/** tone: success | warn | danger | accent | neutral */
+export function badge(text, tone = 'neutral') {
+  return el('span', { className: `badge ${tone}` }, [
+    el('span', { className: 'badge-dot', 'aria-hidden': 'true' }),
+    text,
+  ]);
+}
+
+export function statusBadge(status) {
+  const info = statusInfo(status);
+  return badge(info.label, info.tone);
+}
+
+/* ------------------------------------------------------------------ */
+/* Navigation                                                          */
+/* ------------------------------------------------------------------ */
+
 export function renderNav(navContainer, { active = '' } = {}) {
   if (!navContainer) return;
   clear(navContainer);
@@ -88,10 +170,12 @@ export function renderNav(navContainer, { active = '' } = {}) {
   ];
 
   for (const item of links) {
+    const isActive = active === item.key;
     navContainer.append(
       el('a', {
         href: item.href,
-        className: `nav-link${active === item.key ? ' active' : ''}`,
+        className: `nav-link${isActive ? ' active' : ''}`,
+        'aria-current': isActive ? 'page' : false,
         text: item.label,
       }),
     );
@@ -101,7 +185,8 @@ export function renderNav(navContainer, { active = '' } = {}) {
     navContainer.append(
       el('span', {
         className: 'session-pill',
-        text: `${user.email} (${user.role})`,
+        title: `${user.email} (${user.role})`,
+        text: `${user.email} \u00B7 ${user.role}`,
       }),
       el('button', {
         type: 'button',
@@ -114,15 +199,21 @@ export function renderNav(navContainer, { active = '' } = {}) {
       }),
     );
   } else {
+    const isActive = active === 'login';
     navContainer.append(
       el('a', {
         href: '/login.html',
-        className: `nav-link${active === 'login' ? ' active' : ''}`,
+        className: `nav-link nav-link-cta${isActive ? ' active' : ''}`,
+        'aria-current': isActive ? 'page' : false,
         text: 'Log in / Sign up',
       }),
     );
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Loading / error / empty states                                      */
+/* ------------------------------------------------------------------ */
 
 export function renderLoadingState(container, text = 'Loading...') {
   clear(container);
@@ -139,4 +230,13 @@ export function renderErrorState(container, message = 'Something went wrong.') {
   container.append(
     el('div', { className: 'error-state', role: 'alert', text: message }),
   );
+}
+
+/** Friendly empty state node. `actions` is an array of nodes (links/buttons). */
+export function emptyState({ title = '', text = '', actions = [] } = {}) {
+  return el('div', { className: 'empty-state' }, [
+    title ? el('p', { className: 'empty-title', text: title }) : null,
+    text ? el('p', { className: 'empty-text', text }) : null,
+    actions.length > 0 ? el('div', { className: 'actions' }, actions) : null,
+  ]);
 }

@@ -7,29 +7,48 @@
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <div class="page">
-      <header class="site-header">
-        <div>
-          <p class="eyebrow">Event Ticketing</p>
-          <h1>Door check-in</h1>
-          <p class="lede">Scan or paste a signed ticket code to verify and admit attendees.</p>
-        </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Event Ticketing home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Event Ticketing</span>
+        </a>
         <nav id="site-nav" aria-label="Primary"></nav>
-      </header>
+      </div>
+    </header>
 
-      <main class="panel">
+    <main id="main" class="container scan-page page-main">
+      <div class="page-head compact">
+        <p class="eyebrow">Staff</p>
+        <h1>Door check-in</h1>
+        <p class="lede">Scan or paste a signed ticket code to verify and admit attendees.</p>
+      </div>
+
+      <div id="scan-stats" class="scan-stats" aria-label="Totals this session">
+        <span class="stat-chip stat-ok"><strong id="stat-admitted">0</strong> admitted</span>
+        <span class="stat-chip stat-warn"><strong id="stat-duplicate">0</strong> duplicates</span>
+        <span class="stat-chip stat-bad"><strong id="stat-rejected">0</strong> rejected</span>
+      </div>
+
+      <div id="checkin-result" class="scan-result" role="status" aria-live="assertive"></div>
+
+      <section class="panel scan-panel" aria-labelledby="checkin-heading">
         <div class="section-head">
           <h2 id="checkin-heading">Verify ticket code</h2>
           <p>Staff accounts only. Rejects forged, cancelled, refunded, or duplicate codes.</p>
         </div>
-        <form id="checkin-form" class="stack-form">
+        <form id="checkin-form" class="stack-form" autocomplete="off">
           <div class="field">
             <label for="ticket-code">Ticket code / QR payload</label>
             <input
               id="ticket-code"
               name="code"
               type="text"
-              placeholder="Paste scanned ticket token"
+              placeholder="Paste or scan ticket token"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
               required
             >
           </div>
@@ -40,15 +59,17 @@
               name="eventId"
               type="text"
               placeholder="evt_..."
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
             >
           </div>
           <div class="actions">
-            <button id="checkin-submit" type="submit" class="button">Check in ticket</button>
+            <button id="checkin-submit" type="submit" class="button button-lg">Check in ticket</button>
           </div>
         </form>
-        <div id="checkin-result" class="message" role="status" aria-live="polite"></div>
-      </main>
-    </div>
+      </section>
+    </main>
     <script type="module" src="/js/pages/checkin.js"></script>
   </body>
 </html>

@@ -7,20 +7,30 @@
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <div class="page">
-      <header class="site-header">
-        <div>
-          <p class="eyebrow">Event Ticketing</p>
-          <h1>Organizer dashboard</h1>
-          <p class="lede">Create events, add ticket tiers, and publish or unpublish them.</p>
-        </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Event Ticketing home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Event Ticketing</span>
+        </a>
         <nav id="site-nav" aria-label="Primary"></nav>
-      </header>
+      </div>
+    </header>
 
+    <div class="container">
+      <div class="page-head">
+        <p class="eyebrow">Organizer</p>
+        <h1>Organizer dashboard</h1>
+        <p class="lede">Create events, add ticket tiers, and publish or unpublish them.</p>
+      </div>
+    </div>
+
+    <main id="main" class="container page-main">
       <div id="org-message" class="message" role="status" aria-live="polite"></div>
 
-      <main class="event-layout">
-        <section class="panel" aria-labelledby="create-event-heading">
+      <div class="org-layout">
+        <section class="panel org-create" aria-labelledby="create-event-heading">
           <div class="section-head">
             <h2 id="create-event-heading">Create an event</h2>
             <p>New events start as drafts until you add a tier and publish.</p>
@@ -39,7 +49,7 @@
               <input id="event-venue" name="venue" type="text" placeholder="Landmark Centre" required>
             </div>
             <div class="field">
-              <label for="event-starts-at">Date &amp; time (ISO or local date/time)</label>
+              <label for="event-starts-at">Date &amp; time</label>
               <input
                 id="event-starts-at"
                 name="startsAt"
@@ -48,7 +58,7 @@
               >
             </div>
             <div class="actions">
-              <button id="create-event-submit" type="submit" class="button">Create event</button>
+              <button id="create-event-submit" type="submit" class="button button-block">Create event</button>
             </div>
           </form>
         </section>
@@ -60,8 +70,8 @@
           </div>
           <div id="my-events-list" class="stack-list" aria-live="polite"></div>
         </section>
-      </main>
-    </div>
+      </div>
+    </main>
     <script type="module" src="/js/pages/organizer.js"></script>
   </body>
 </html>
