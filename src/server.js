@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
 import { openDatabase } from './db/connection.js';
 import { createApp } from './http/app.js';
@@ -60,9 +61,11 @@ export function startServer(port = config.port, host = config.host) {
   });
 }
 
+// Cross-platform "was this file run directly?" check.
+// pathToFileURL handles Windows (C:\...) and Linux (/opt/render/...) correctly.
 const isMain =
-  process.argv[1] &&
-  import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href;
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
   startServer().catch((err) => {
